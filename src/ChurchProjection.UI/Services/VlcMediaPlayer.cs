@@ -39,6 +39,9 @@ internal sealed class VlcMediaPlayer : IVideoFramePlayer
     // The audio device to route to once playback (and the audio output module) actually starts.
     private readonly string? _audioDeviceId;
 
+    private readonly bool _shareAudio;
+    private VlcSharedSound? _sharedSound;
+
     private volatile bool _frameReady;
     private MediaPlayer? _player;
     private Media? _media;
@@ -52,10 +55,11 @@ internal sealed class VlcMediaPlayer : IVideoFramePlayer
     private DispatcherTimer? _timer;
     private bool _disposed;
 
-    public VlcMediaPlayer(string path, bool loop, string? audioDeviceId, Action<Bitmap> onFrame)
+    public VlcMediaPlayer(string path, bool loop, string? audioDeviceId, bool shareAudio, Action<Bitmap> onFrame)
     {
         _onFrame = onFrame;
         _audioDeviceId = audioDeviceId;
+        _shareAudio = shareAudio;
         _lockCb = Lock;
         _displayCb = Display;
         _vlcBuffer = Marshal.AllocHGlobal(BufferSize);
@@ -150,6 +154,11 @@ internal sealed class VlcMediaPlayer : IVideoFramePlayer
             try
             {
                 if (_disposed || _player is null) return;
+                if (_sharedSound is { } shared)
+                {
+                    shared.SetDevice(dev);
+                    return;
+                }
                 Log.Information("[vlc] live set device -> {Dev}", dev ?? "(default)");
                 _player.SetOutputDevice(dev);
                 Log.Information("[vlc] live device set ok");
@@ -157,6 +166,8 @@ internal sealed class VlcMediaPlayer : IVideoFramePlayer
             catch (Exception ex) { Log.Debug(ex, "Failed to set announcement audio device"); }
         });
     }
+
+    public void SetAudioListener(Action<MediaAudioBlock>? listener) => _sharedSound?.SetListener(listener);
 
     private void Start(string path, bool loop)
     {
@@ -169,9 +180,12 @@ internal sealed class VlcMediaPlayer : IVideoFramePlayer
             _player.SetVideoFormat("RV32", Width, Height, Stride);
             _player.SetVideoCallbacks(_lockCb, null, _displayCb);
 
+            if (_shareAudio)
+                _sharedSound = VlcSharedSound.TryAttach(_player, libvlc, _audioDeviceId);
+
             // NOTE: audio currently plays on the system default output. Per-device routing is disabled
             // here on purpose — see SetAudioDevice — because the unguarded SetOutputDevice call segfaults.
-            if (!string.IsNullOrWhiteSpace(_audioDeviceId))
+            if (_sharedSound is null && !string.IsNullOrWhiteSpace(_audioDeviceId))
                 Log.Debug("Announcement audio device '{Dev}' ignored (system default until module-aware routing lands)", _audioDeviceId);
 
             _player.Play(_media);
@@ -240,6 +254,7 @@ internal sealed class VlcMediaPlayer : IVideoFramePlayer
         try
         {
             _player?.Stop();
+            _sharedSound?.Dispose();
             _player?.Dispose();
             _media?.Dispose();
         }

@@ -6,6 +6,13 @@
       <_LumenVideoDylib>$(OutDir)liblumenvideo.dylib</_LumenVideoDylib>
     </PropertyGroup>
     <MakeDir Directories="$(OutDir)" />
-    <Exec Command="clang -dynamiclib -fobjc-arc -arch arm64 -mmacosx-version-min=11.0 -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework Foundation -Wl,-install_name,@loader_path/liblumenvideo.dylib -o &quot;$(_LumenVideoDylib)&quot; &quot;$(_LumenVideoSrc)&quot;" />
+    <Exec Command="clang -dynamiclib -fobjc-arc -arch arm64 -mmacosx-version-min=11.0 -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework Foundation -framework MediaToolbox -Wl,-install_name,@loader_path/liblumenvideo.dylib -o &quot;$(_LumenVideoDylib)&quot; &quot;$(_LumenVideoSrc)&quot;" />
+  </Target>
+
+  <!-- The dylib is made by the target above rather than listed as content, so publish has to be told about it. -->
+  <Target Name="PublishLumenVideoMac" AfterTargets="ComputeResolvedFilesToPublishList" Condition="$([MSBuild]::IsOSPlatform('OSX'))">
+    <ItemGroup>
+      <ResolvedFileToPublish Include="$(OutDir)liblumenvideo.dylib" RelativePath="liblumenvideo.dylib" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
   </Target>
 </Project>

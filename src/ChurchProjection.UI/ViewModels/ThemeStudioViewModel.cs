@@ -14,7 +14,7 @@ namespace ChurchProjection.UI.ViewModels;
 
 /// <summary>
 /// Backs the Theme Studio: lets the operator create/edit named themes with a live preview.
-/// One theme applies to all content types; layer bindings route title/body/footer per content type.
+/// One theme applies to all content types; each text layer shows the slide text it is named after.
 /// </summary>
 public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
 {
@@ -34,10 +34,8 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
     public List<string> FontFamilies { get; }
     public IReadOnlyList<ThemeBackgroundKind> BackgroundKinds { get; } = ThemeBackgroundStudio.EditorTypes;
     public IReadOnlyList<ThemeTextAlign> Alignments { get; } = Enum.GetValues<ThemeTextAlign>();
-    public IReadOnlyList<ThemeLayout> Layouts { get; } = Enum.GetValues<ThemeLayout>();
     public IReadOnlyList<ThemeImageFit> ImageFits { get; } = Enum.GetValues<ThemeImageFit>();
 
-    public IReadOnlyList<ThemeContentField> ContentFields { get; } = Enum.GetValues<ThemeContentField>();
     public IReadOnlyList<PreviewContentMode> PreviewModes { get; } = Enum.GetValues<PreviewContentMode>();
 
     public ReactiveCommand<Unit, Unit> NewThemeCommand { get; }
@@ -68,11 +66,8 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
 
     public ReactiveCommand<RegionInspectorTab, Unit> SelectRegionTabCommand { get; }
     public ReactiveCommand<ShapeInspectorTab, Unit> SelectShapeTabCommand { get; }
-    public ReactiveCommand<ThemeInspectorTab, Unit> SelectThemeTabCommand { get; }
 
     private bool _isSaving;
-    private bool _showSaveSuccess;
-    private CancellationTokenSource? _saveStatusCts;
 
     public bool IsSaving
     {
@@ -85,12 +80,6 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
     }
 
     public bool ShowSaveProgress => IsSaving;
-
-    public bool ShowSaveSuccess
-    {
-        get => _showSaveSuccess;
-        private set => this.RaiseAndSetIfChanged(ref _showSaveSuccess, value);
-    }
 
     public ThemeStudioViewModel(IThemeService themes, ILiveBackgroundService? liveBackground = null, IThemeAssetStore? assetStore = null,
         SlideType liveSlideType = SlideType.Blank)
@@ -134,7 +123,6 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
         ShowThemeInspectorTabCommand = ReactiveCommand.Create(ShowThemeInspectorTab);
         SelectRegionTabCommand = ReactiveCommand.Create<RegionInspectorTab>(SetRegionInspectorTab);
         SelectShapeTabCommand = ReactiveCommand.Create<ShapeInspectorTab>(SetShapeInspectorTab);
-        SelectThemeTabCommand = ReactiveCommand.Create<ThemeInspectorTab>(SetThemeInspectorTab);
     }
 
     private string? _selectedThemeName;
@@ -218,7 +206,6 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
     public string FooterColor { get => _draft.FooterColor; set => SetDraft(v => _draft.FooterColor = v, value); }
     public double PaddingHorizontal { get => _draft.PaddingHorizontal; set => SetDraft(v => _draft.PaddingHorizontal = v, value); }
     public double PaddingVertical { get => _draft.PaddingVertical; set => SetDraft(v => _draft.PaddingVertical = v, value); }
-    public ThemeLayout Layout { get => _draft.Layout; set => SetDraft(v => _draft.Layout = v, value); }
     public ThemeBackgroundKind BackgroundKind
     {
         get => ThemeBackgroundStudio.ForEditor(_draft.BackgroundKind);
@@ -245,15 +232,6 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
     public bool ShowBackgroundColor => ThemeBackgroundStudio.ShowsColorPicker(_draft.BackgroundKind);
     public bool ShowBackgroundImage => ThemeBackgroundStudio.ShowsImagePicker(_draft.BackgroundKind);
     public string? BackgroundImagePath { get => _draft.BackgroundImagePath; set => SetDraft(v => _draft.BackgroundImagePath = v, value); }
-    public bool OutlineEnabled { get => _draft.OutlineEnabled; set => SetDraft(v => _draft.OutlineEnabled = v, value); }
-    public string OutlineColor { get => _draft.OutlineColor; set => SetDraft(v => _draft.OutlineColor = v, value); }
-    public double OutlineWidth { get => _draft.OutlineWidth; set => SetDraft(v => _draft.OutlineWidth = v, value); }
-    public bool ShadowEnabled { get => _draft.ShadowEnabled; set => SetDraft(v => _draft.ShadowEnabled = v, value); }
-    public string ShadowColor { get => _draft.ShadowColor; set => SetDraft(v => _draft.ShadowColor = v, value); }
-    public double ShadowBlur { get => _draft.ShadowBlur; set => SetDraft(v => _draft.ShadowBlur = v, value); }
-    public double ShadowOffsetX { get => _draft.ShadowOffsetX; set => SetDraft(v => _draft.ShadowOffsetX = v, value); }
-    public double ShadowOffsetY { get => _draft.ShadowOffsetY; set => SetDraft(v => _draft.ShadowOffsetY = v, value); }
-    public double ShadowOpacity { get => _draft.ShadowOpacity; set => SetDraft(v => _draft.ShadowOpacity = v, value); }
     public ThemeImageFit ImageFit { get => _draft.ImageFit; set => SetDraft(v => _draft.ImageFit = v, value); }
     public string LowerThirdBarColor { get => _draft.LowerThirdBarColor; set => SetDraft(v => _draft.LowerThirdBarColor = v, value); }
 
@@ -283,6 +261,9 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
         RaiseSelectedRegionProps();
     }
 
+    /// <summary>Raised with the theme's name once it is saved, so the operator window can say so.</summary>
+    public event Action<string>? Saved;
+
     /// <summary>Raised after a successful save so the host window can close itself.</summary>
     public event Action? CloseRequested;
 
@@ -309,7 +290,7 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
     /// <summary>Element properties (text region or shape).</summary>
     public bool ShowElementPanel => IsElementTab && (ShowRegionInspector || ShowShapeInspector);
 
-    /// <summary>Whole-theme properties (background, legibility).</summary>
+    /// <summary>Whole-theme properties (background).</summary>
     public bool ShowThemePanel => IsThemeTab;
 
     /// <summary>Element panel sections (require both Element tab and matching selection).</summary>
@@ -319,15 +300,12 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
 
     private RegionInspectorTab _regionInspectorTab = RegionInspectorTab.Layout;
     private ShapeInspectorTab _shapeInspectorTab = ShapeInspectorTab.Layout;
-    private ThemeInspectorTab _themeInspectorTab = ThemeInspectorTab.Background;
 
     public bool ShowRegionSubTabs => ShowRegionElementPanel;
     public bool ShowShapeSubTabs => ShowShapeElementPanel;
-    public bool ShowThemeSubTabs => ShowThemePanel;
 
     public bool IsRegionLayoutTab => _regionInspectorTab == RegionInspectorTab.Layout;
     public bool IsRegionTextTab => _regionInspectorTab == RegionInspectorTab.Text;
-    public bool IsRegionBindingTab => _regionInspectorTab == RegionInspectorTab.Binding;
     public bool IsRegionBoxTab => _regionInspectorTab == RegionInspectorTab.Box;
 
     public bool IsShapeLayoutTab => _shapeInspectorTab == ShapeInspectorTab.Layout;
@@ -335,12 +313,8 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
     public bool IsShapeImageTab => _shapeInspectorTab == ShapeInspectorTab.Image;
     public bool IsShapeArrangeTab => _shapeInspectorTab == ShapeInspectorTab.Arrange;
 
-    public bool IsThemeBackgroundTab => _themeInspectorTab == ThemeInspectorTab.Background;
-    public bool IsThemeLegibilityTab => _themeInspectorTab == ThemeInspectorTab.Legibility;
-
     public bool ShowRegionLayoutPanel => ShowRegionElementPanel && IsRegionLayoutTab;
     public bool ShowRegionTextPanel => ShowRegionElementPanel && IsRegionTextTab;
-    public bool ShowRegionBindingPanel => ShowRegionElementPanel && IsRegionBindingTab;
     public bool ShowRegionBoxPanel => ShowRegionElementPanel && IsRegionBoxTab;
 
     public bool ShowShapeLayoutPanel => ShowShapeElementPanel && IsShapeLayoutTab;
@@ -348,16 +322,8 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
     public bool ShowShapeImagePanel => ShowShapeElementPanel && IsShapeImageTab;
     public bool ShowShapeArrangePanel => ShowShapeElementPanel && IsShapeArrangeTab;
 
-    public bool ShowThemeBackgroundPanel => ShowThemePanel && IsThemeBackgroundTab;
-    public bool ShowThemeLegibilityPanel => ShowThemePanel && IsThemeLegibilityTab;
-
     public void ShowElementInspector() => InspectorTab = InspectorPanelTab.Element;
-    public void ShowThemeInspectorTab()
-    {
-        InspectorTab = InspectorPanelTab.Theme;
-        _themeInspectorTab = ThemeInspectorTab.Background;
-        NotifyElementSubTabs();
-    }
+    public void ShowThemeInspectorTab() => InspectorTab = InspectorPanelTab.Theme;
 
     private void SetRegionInspectorTab(RegionInspectorTab tab)
     {
@@ -371,23 +337,15 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
         NotifyElementSubTabs();
     }
 
-    private void SetThemeInspectorTab(ThemeInspectorTab tab)
-    {
-        _themeInspectorTab = tab;
-        NotifyElementSubTabs();
-    }
-
     private void NotifyElementSubTabs()
     {
         foreach (var p in new[]
         {
-            nameof(ShowRegionSubTabs), nameof(ShowShapeSubTabs), nameof(ShowThemeSubTabs),
-            nameof(IsRegionLayoutTab), nameof(IsRegionTextTab), nameof(IsRegionBindingTab), nameof(IsRegionBoxTab),
+            nameof(ShowRegionSubTabs), nameof(ShowShapeSubTabs),
+            nameof(IsRegionLayoutTab), nameof(IsRegionTextTab), nameof(IsRegionBoxTab),
             nameof(IsShapeLayoutTab), nameof(IsShapeFillTab), nameof(IsShapeImageTab), nameof(IsShapeArrangeTab),
-            nameof(IsThemeBackgroundTab), nameof(IsThemeLegibilityTab),
-            nameof(ShowRegionLayoutPanel), nameof(ShowRegionTextPanel), nameof(ShowRegionBindingPanel), nameof(ShowRegionBoxPanel),
+            nameof(ShowRegionLayoutPanel), nameof(ShowRegionTextPanel), nameof(ShowRegionBoxPanel),
             nameof(ShowShapeLayoutPanel), nameof(ShowShapeFillPanel), nameof(ShowShapeImagePanel), nameof(ShowShapeArrangePanel),
-            nameof(ShowThemeBackgroundPanel), nameof(ShowThemeLegibilityPanel),
         })
             this.RaisePropertyChanged(p);
     }
@@ -396,14 +354,13 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
     public bool ShowRegionInspector => _inspectorTarget == InspectorTarget.Region;
     public bool ShowShapeInspector => _inspectorTarget == InspectorTarget.Shape;
 
-    /// <summary>Click empty canvas — edit whole-theme settings (background, legibility).</summary>
+    /// <summary>Click empty canvas — edit whole-theme settings (background).</summary>
     public void SelectThemeBackground()
     {
         _selectedShapeIndex = -1;
         this.RaisePropertyChanged(nameof(SelectedShapeIndex));
         _inspectorTarget = InspectorTarget.Theme;
         _inspectorTab = InspectorPanelTab.Theme;
-        _themeInspectorTab = ThemeInspectorTab.Background;
         NotifyInspectorTarget();
         NotifyInspectorPanels();
         RaiseRegionSelection();
@@ -703,6 +660,7 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
             {
                 X = 1480, Y = 40, Width = 400, Height = 150,
                 HAlign = ThemeTextAlign.Right, AutoFit = true, MinFontSize = 24, MaxFontSize = 140,
+                Effects = NewLayerEffects(),
             };
 
         var (t, b, f) = _draft.ResolveRegions();
@@ -714,19 +672,13 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
         };
         var region = template.Clone();
         region.Visible = true;
-        region.ApplyDefaultContentBindings(MapSlot(kind));
+        region.Effects = NewLayerEffects();
         return region;
     }
 
-    private static ThemeTextSlot MapSlot(RegionKind kind) => kind switch
-    {
-        RegionKind.Title => ThemeTextSlot.Title,
-        RegionKind.Footer => ThemeTextSlot.Footer,
-        _ => ThemeTextSlot.Body,
-    };
-
-    private static void ApplyDefaultBindings(ThemeRegion region, RegionKind kind)
-        => region.ApplyDefaultContentBindings(MapSlot(kind));
+    /// <summary>A new layer starts out looking like the body: shadow off there means off here.</summary>
+    private ThemeTextEffects NewLayerEffects()
+        => (_draft.BodyRegion?.Effects ?? _draft.ResolveTextEffects(null)).Clone();
 
     // --- Shape z-order ---
     private void BringToFront() => MoveShape(_draft.Shapes.Count - 1);
@@ -754,6 +706,10 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
     }
 
     private static readonly ThemeRegion NoRegion = new();
+
+    private static readonly ThemeTextEffects NoEffects = new();
+
+    private ThemeTextEffects CurEffects => CurRegion.Effects ?? NoEffects;
 
     private ThemeRegion CurRegion => TryGetRegion(_selectedRegion) ?? NoRegion;
 
@@ -836,10 +792,14 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
     public double SelShapeImageZoom { get => CurShape?.ImageZoom ?? 1.0; set { if (CurShape is not null) { CurShape.ImageZoom = value; AfterRegionEdit(); } } }
     public bool SelShapeUseLiveBackground { get => CurShape?.UseLiveBackground ?? false; set { if (CurShape is not null) { CurShape.UseLiveBackground = value; AfterRegionEdit(); } } }
 
-    public ThemeContentField SelScriptureField { get => CurRegion.ScriptureField; set { CurRegion.ScriptureField = value; AfterRegionEdit(); } }
-    public ThemeContentField SelSongField { get => CurRegion.SongField; set { CurRegion.SongField = value; AfterRegionEdit(); } }
-    public ThemeContentField SelNoteField { get => CurRegion.NoteField; set { CurRegion.NoteField = value; AfterRegionEdit(); } }
-    public ThemeContentField SelAnnouncementField { get => CurRegion.AnnouncementField; set { CurRegion.AnnouncementField = value; AfterRegionEdit(); } }
+    // The selected text layer's own shadow and outline.
+    public bool SelShadowEnabled { get => CurEffects.ShadowEnabled; set { CurEffects.ShadowEnabled = value; AfterRegionEdit(); } }
+    public string SelShadowColor { get => CurEffects.ShadowColor; set { CurEffects.ShadowColor = value; AfterRegionEdit(); } }
+    public double SelShadowBlur { get => CurEffects.ShadowBlur; set { CurEffects.ShadowBlur = value; AfterRegionEdit(); } }
+    public double SelShadowOpacity { get => CurEffects.ShadowOpacity; set { CurEffects.ShadowOpacity = value; AfterRegionEdit(); } }
+    public bool SelOutlineEnabled { get => CurEffects.OutlineEnabled; set { CurEffects.OutlineEnabled = value; AfterRegionEdit(); } }
+    public string SelOutlineColor { get => CurEffects.OutlineColor; set { CurEffects.OutlineColor = value; AfterRegionEdit(); } }
+    public double SelOutlineWidth { get => CurEffects.OutlineWidth; set { CurEffects.OutlineWidth = value; AfterRegionEdit(); } }
 
     // Editor-space rectangles for drawing the three boxes.
     public double TitleBoxX => (_draft.TitleRegion?.X ?? 0) * EditorScale;
@@ -961,7 +921,6 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
 
     private void AfterRegionEdit()
     {
-        ClearSaveFeedback();
         RaiseSelectedRegionProps();
         RaiseRegionGeometry();
         if (!_loading) RefreshPreview();
@@ -983,7 +942,8 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
             nameof(SelRegionImageOffsetX), nameof(SelRegionImageOffsetY), nameof(SelRegionImageZoom), nameof(SelRegionUseLiveBackground),
             nameof(SelTextPaddingX), nameof(SelTextPaddingY),
             nameof(SelFontSize), nameof(SelFontFamily), nameof(SelTextColor), nameof(SelObjectName),
-            nameof(SelScriptureField), nameof(SelSongField), nameof(SelNoteField), nameof(SelAnnouncementField),
+            nameof(SelShadowEnabled), nameof(SelShadowColor), nameof(SelShadowBlur), nameof(SelShadowOpacity),
+            nameof(SelOutlineEnabled), nameof(SelOutlineColor), nameof(SelOutlineWidth),
         })
             this.RaisePropertyChanged(p);
     }
@@ -1023,20 +983,8 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
     /// — including an empty layout with every text layer deleted.</summary>
     private void EnsureDraftRegions() => _draft.EnsureEditorRegions();
 
-    private static void EnsureRegionBindings(ThemeRegion? region, RegionKind kind)
-    {
-        if (region is null) return;
-        if (region.ScriptureField != ThemeContentField.None
-            || region.SongField != ThemeContentField.None
-            || region.NoteField != ThemeContentField.None
-            || region.AnnouncementField != ThemeContentField.None)
-            return;
-        ApplyDefaultBindings(region, kind);
-    }
-
     private void SetDraft<T>(Action<T> apply, T value, [CallerMemberName] string? name = null)
     {
-        ClearSaveFeedback();
         apply(value);
         this.RaisePropertyChanged(name!);
         if (!_loading) RefreshPreview();
@@ -1047,9 +995,7 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
         _loading = true;
         _draft = theme.Clone();
         EnsureDraftRegions();
-        EnsureRegionBindings(_draft.TitleRegion, RegionKind.Title);
-        EnsureRegionBindings(_draft.BodyRegion, RegionKind.Body);
-        EnsureRegionBindings(_draft.FooterRegion, RegionKind.Footer);
+        _draft.EnsureLayerEffects();
 
         Shapes.Clear();
         foreach (var s in _draft.Shapes) Shapes.Add(s);
@@ -1129,9 +1075,6 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
         theme.TitleRegion = t.Clone();
         theme.BodyRegion = b.Clone();
         theme.FooterRegion = f.Clone();
-        theme.TitleRegion.ApplyDefaultContentBindings(ThemeTextSlot.Title);
-        theme.BodyRegion.ApplyDefaultContentBindings(ThemeTextSlot.Body);
-        theme.FooterRegion.ApplyDefaultContentBindings(ThemeTextSlot.Footer);
     }
 
     private async Task DuplicateThemeAsync()
@@ -1181,8 +1124,6 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
 
     private async Task SaveThemeAsync()
     {
-        _saveStatusCts?.Cancel();
-        ShowSaveSuccess = false;
         IsSaving = true;
 
         try
@@ -1201,35 +1142,13 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
             _selectedThemeName = _draft.Name;
             this.RaisePropertyChanged(nameof(SelectedThemeName));
             RefreshPreview();
-
-            ShowSaveSuccess = true;
-            _saveStatusCts = new CancellationTokenSource();
-            _ = ResetSaveSuccessAfterDelayAsync(_saveStatusCts.Token);
+            Saved?.Invoke(_draft.Name);
+            CloseRequested?.Invoke();
         }
         finally
         {
             IsSaving = false;
         }
-    }
-
-    private async Task ResetSaveSuccessAfterDelayAsync(CancellationToken token)
-    {
-        try
-        {
-            await Task.Delay(3000, token);
-            ShowSaveSuccess = false;
-        }
-        catch (TaskCanceledException)
-        {
-            // Cleared early because the draft changed.
-        }
-    }
-
-    private void ClearSaveFeedback()
-    {
-        if (_loading || (!ShowSaveSuccess && !IsSaving)) return;
-        _saveStatusCts?.Cancel();
-        ShowSaveSuccess = false;
     }
 
     private string UniqueName(string baseName)
@@ -1248,11 +1167,9 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
             nameof(Name), nameof(FontFamilyName), nameof(TitleFontFamily), nameof(FooterFontFamily),
             nameof(SelFontFamily), nameof(BodyFontSize), nameof(TitleFontSize), nameof(FooterFontSize),
             nameof(Bold), nameof(LineHeightMultiplier), nameof(TextAlign), nameof(TextColor), nameof(TitleColor),
-            nameof(FooterColor), nameof(PaddingHorizontal), nameof(PaddingVertical), nameof(Layout), nameof(BackgroundKind),
+            nameof(FooterColor), nameof(PaddingHorizontal), nameof(PaddingVertical), nameof(BackgroundKind),
             nameof(BackgroundColor), nameof(ShowBackgroundColor), nameof(ShowBackgroundImage),
-            nameof(BackgroundImagePath), nameof(OutlineEnabled), nameof(OutlineColor),
-            nameof(OutlineWidth), nameof(ShadowEnabled), nameof(ShadowColor), nameof(ShadowBlur),
-            nameof(ShadowOffsetX), nameof(ShadowOffsetY), nameof(ShadowOpacity), nameof(ImageFit), nameof(LowerThirdBarColor),
+            nameof(BackgroundImagePath), nameof(ImageFit), nameof(LowerThirdBarColor),
         })
         {
             this.RaisePropertyChanged(p);
@@ -1261,8 +1178,6 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
 
     public void Dispose()
     {
-        _saveStatusCts?.Cancel();
-        _saveStatusCts?.Dispose();
         Preview.Dispose();
     }
 }
@@ -1270,17 +1185,14 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
 /// <summary>Which inspector panel set is active in Theme Studio.</summary>
 public enum InspectorTarget { Theme, Region, Shape }
 
-/// <summary>Top inspector tabs (ProPresenter-style Element vs Theme).</summary>
+/// <summary>Top inspector tabs (Element vs Theme).</summary>
 public enum InspectorPanelTab { Element, Theme }
 
 /// <summary>Sub-tabs for a selected text region in the Element inspector.</summary>
-public enum RegionInspectorTab { Layout, Text, Binding, Box }
+public enum RegionInspectorTab { Layout, Text, Box }
 
 /// <summary>Sub-tabs for a selected shape in the Element inspector.</summary>
 public enum ShapeInspectorTab { Layout, Fill, Image, Arrange }
-
-/// <summary>Sub-tabs for whole-theme settings.</summary>
-public enum ThemeInspectorTab { Background, Legibility }
 
 /// <summary>Which positionable text box the Layout editor is currently editing.</summary>
 public enum RegionKind { Title, Body, Footer, Timer }

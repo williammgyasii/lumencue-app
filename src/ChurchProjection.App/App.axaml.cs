@@ -131,7 +131,6 @@ public class App : Application
         services.AddSingleton<IAnnouncementService, AnnouncementService>();
         services.AddSingleton<ILayerService, LayerService>();
         services.AddSingleton<INdiOutputService, NdiOutputService>();
-        services.AddSingleton<IProPresenterService, ProPresenterService>();
 
         // Speech-to-text is cloud-only: stream to ElevenLabs Scribe using a single-use token minted
         // by the backend (no workspace key on the client). That mint is what books per-church
@@ -191,7 +190,6 @@ public class App : Application
         splash?.SetStatus("Loading settings…");
         splash?.SetProgress(58);
         await _services.GetRequiredService<IThemeService>().LoadAsync();
-        await _services.GetRequiredService<IProPresenterService>().LoadSettingsAsync();
         await _services.GetRequiredService<ILiveBackgroundService>().LoadAsync();
         await _services.GetRequiredService<IAnnouncementService>().LoadAsync();
 

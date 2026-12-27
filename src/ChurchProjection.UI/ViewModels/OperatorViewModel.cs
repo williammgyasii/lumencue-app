@@ -42,7 +42,6 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
     private CancellationTokenSource? _paraphraseCts;
     private readonly ITranscriptionService _transcriptionService;
     private readonly IContentLibraryService _contentLibrary;
-    private readonly IProPresenterService _proPresenter;
     private readonly ILiveBackgroundService _liveBackground;
     private readonly IAnnouncementService _announcements;
     private readonly ILayerService _layers;
@@ -124,7 +123,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
     /// <summary>
     /// Master kill-switch for the app's own projector screen output(s). When off, the projector
     /// windows are hidden so the physical screen reverts to the desktop / another source (e.g. a
-    /// media server or ProPresenter), without changing each output's configured channel. This is
+    /// media server or another presentation app), without changing each output's configured channel. This is
     /// distinct from Blank, which keeps the feed live but shows black.
     /// </summary>
     public bool ScreenOutputEnabled
@@ -138,7 +137,6 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
     public TopicalSearchViewModel TopicalSearch { get; }
     public SongSearchViewModel SongSearch { get; }
     public NotesViewModel Notes { get; }
-    public ProPresenterViewModel ProPresenter { get; }
 
     /// <summary>The swappable background media palette (still images + motion loops).</summary>
     public BackgroundsViewModel Backgrounds { get; }
@@ -211,7 +209,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
 
     public bool HasUpdateMessage => !string.IsNullOrEmpty(_updateMessage);
 
-    /// <summary>Transient warning toast (e.g. a referenced verse/chapter that isn't in the Bible);
+    /// <summary>Transient toast: a warning (a verse that isn't in the Bible) or a confirmation (theme saved);
     /// auto-clears after a few seconds.</summary>
     public string? ToastMessage
     {
@@ -225,11 +223,21 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
 
     public bool HasToast => !string.IsNullOrEmpty(_toastMessage);
 
-    // Shows a transient warning toast. Re-showing resets the dismiss timer so a burst keeps the
+    /// <summary>True for a confirmation (green tick), false for a warning.</summary>
+    public bool IsToastConfirmation
+    {
+        get => _isToastConfirmation;
+        private set => this.RaiseAndSetIfChanged(ref _isToastConfirmation, value);
+    }
+
+    private bool _isToastConfirmation;
+
+    // Shows a transient toast. Re-showing resets the dismiss timer so a burst keeps the
     // latest message visible for its full duration rather than vanishing early.
-    private void ShowToast(string message)
+    private void ShowToast(string message, bool isConfirmation = false)
     {
         if (string.IsNullOrWhiteSpace(message)) return;
+        IsToastConfirmation = isConfirmation;
         ToastMessage = message;
         _toastTimer?.Dispose();
         _toastTimer = Observable.Timer(TimeSpan.FromSeconds(4))
@@ -284,7 +292,12 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
     public ReactiveCommand<Unit, Unit> CheckForUpdatesCommand { get; }
 
     /// <summary>Creates a fresh Theme Studio view model bound to the shared theme service.</summary>
-    public ThemeStudioViewModel CreateThemeStudio() => new(_themes, _liveBackground, _themeAssetStore, _liveSlideType);
+    public ThemeStudioViewModel CreateThemeStudio()
+    {
+        var studio = new ThemeStudioViewModel(_themes, _liveBackground, _themeAssetStore, _liveSlideType);
+        studio.Saved += name => ShowToast($"Theme \"{name}\" saved", isConfirmation: true);
+        return studio;
+    }
 
     private void OnUpdateState(UpdateState state)
     {
@@ -350,6 +363,8 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         set
         {
             this.RaiseAndSetIfChanged(ref _isLive, value);
+            this.RaisePropertyChanged(nameof(IsOnAir));
+            this.RaisePropertyChanged(nameof(ShowLiveThemePicker));
             this.RaisePropertyChanged(nameof(ShowProgramEmptyHint));
         }
     }
@@ -357,6 +372,12 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
     /// <summary>True when Program has no live slide, media or background — show the empty hint.</summary>
     public bool ShowProgramEmptyHint =>
         ProgramEmptyHint.IsVisible(IsLive, MediaPlayback.HasAnyLive, Backgrounds.HasSelection);
+
+    /// <summary>Something is on the screens: text, or media over it.</summary>
+    public bool IsOnAir => IsLive || MediaPlayback.HasAnyLive;
+
+    /// <summary>The Program theme picker changes the text's look, so it has no place on the Media tab.</summary>
+    public bool ShowLiveThemePicker => IsLive && !IsMediaMode;
 
     public string ProgramEmptyHintDetail => ProgramEmptyHint.Detail(
         IsMediaMode ? ProgramEmptyHint.Workspace.Media
@@ -605,7 +626,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         set => this.RaiseAndSetIfChanged(ref _selectedDisplay, value);
     }
 
-    /// <summary>The screens (physical displays, windowed preview, ProPresenter); built by the window layer.</summary>
+    /// <summary>The screens (physical displays, windowed preview, NDI); built by the window layer.</summary>
     public ObservableCollection<OutputRow> Outputs { get; } = [];
 
     /// <summary>Theme names for the per-output "view" picker; first entry follows the content assignment.</summary>
@@ -766,6 +787,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         private set
         {
             this.RaiseAndSetIfChanged(ref _isMediaMode, value);
+            this.RaisePropertyChanged(nameof(ShowLiveThemePicker));
             this.RaisePropertyChanged(nameof(IsBibleMode));
             this.RaisePropertyChanged(nameof(IsNotesMode));
             this.RaisePropertyChanged(nameof(ShowBibleMediaSidebar));
@@ -1222,7 +1244,6 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         IScriptureSearchService scriptureSearch,
         IScriptureParaphraseWatcher paraphraseWatcher,
         ISongSearchService songSearch,
-        IProPresenterService proPresenter,
         ILiveBackgroundService liveBackground,
         IAnnouncementService announcements,
         ILayerService layers,
@@ -1242,7 +1263,6 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         _paraphraseWatcher = paraphraseWatcher;
         _transcriptionService = transcriptionService;
         _contentLibrary = contentLibrary;
-        _proPresenter = proPresenter;
         _liveBackground = liveBackground;
         _announcements = announcements;
         _layers = layers;
@@ -1252,7 +1272,11 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         MediaPlayback = new Operator.MediaPlaybackViewModel(announcements, Outputs);
         MediaPlayback.WhenAnyValue(m => m.HasAnyLive)
             .Merge(Backgrounds.WhenAnyValue(b => b.HasSelection))
-            .Subscribe(_ => this.RaisePropertyChanged(nameof(ShowProgramEmptyHint)));
+            .Subscribe(_ =>
+            {
+                this.RaisePropertyChanged(nameof(ShowProgramEmptyHint));
+                this.RaisePropertyChanged(nameof(IsOnAir));
+            });
         CompareCards.CollectionChanged += (_, _) => this.RaisePropertyChanged(nameof(HasCompareCards));
 
         _updates = updates;
@@ -1277,7 +1301,6 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         TopicalSearch = new TopicalSearchViewModel(scriptureSearch);
         SongSearch = new SongSearchViewModel(songSearch);
         Notes = new NotesViewModel(notesRepo);
-        ProPresenter = new ProPresenterViewModel(proPresenter);
         ProgramPreview = new ProjectorViewModel(_projection, themes, null, liveBackground, announcements, MediaTarget.AllScreens, layers);
 
         // Typing a lyric (from the top search bar in Songs mode) always brings up the Songs results tab.
@@ -1362,7 +1385,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
 
         ContentSearch.InvalidReference
             .ObserveOn(RxApp.MainThreadScheduler)
-            .Subscribe(ShowToast);
+            .Subscribe(m => ShowToast(m));
 
         // Reflect mic state in the follow status (e.g. "start the mic to begin" → "Listening…").
         Transcription.WhenAnyValue(x => x.IsListening)
@@ -1474,14 +1497,9 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
     // output's current selection across rebuilds (the list instance is shared with every OutputRow).
     private void RefreshThemeOptions()
     {
-        ThemeOptions.Clear();
-        ThemeOptions.Add(OutputRow.FollowContent);
-        foreach (var t in _themes.Themes)
-            ThemeOptions.Add(t.Name);
-
-        LiveThemeOptions.Clear();
-        foreach (var t in _themes.Themes)
-            LiveThemeOptions.Add(t.Name);
+        var names = _themes.Themes.Select(t => t.Name).ToList();
+        ThemeOptionsSync.Apply(ThemeOptions, [OutputRow.FollowContent, .. names]);
+        ThemeOptionsSync.Apply(LiveThemeOptions, names);
 
         // The active assignment may have changed (e.g. via Theme Studio); refresh the picker's value.
         this.RaisePropertyChanged(nameof(LiveThemeName));
@@ -1579,7 +1597,9 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         HasPreview = false;
     }
 
-    public void SendItemToLive(ContentItem? item)
+    /// <param name="item">What to show.</param>
+    /// <param name="byOperator">False when the app redraws what was already live (a saved song edit); that never stops a clip.</param>
+    public void SendItemToLive(ContentItem? item, bool byOperator = true)
     {
         if (item is null) return;
         if (item.IsScripture && string.IsNullOrWhiteSpace(item.Body))
@@ -1590,6 +1610,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         var type = item.Type.ToSlideType();
         var theme = _themes.ResolveFor(type);
         _projection.ProjectDeck(DeckBuilder.Build(type, item.Title, item.Body, item.Footer, theme, item.LinesPerSlide));
+        if (byOperator) MediaPlayback.MakeWayForText();
         _liveScriptureRef = ReferenceFor(item);
         SetLiveSlideType(type);
         // Anything else going live invalidates a Now Singing slide highlight + suggestion.
@@ -1609,10 +1630,10 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
     }
 
     /// <summary>Projects a single Now Singing slide and marks it as the one currently on output.</summary>
-    public void SendSlideLive(SongSlideItem? slide)
+    public void SendSlideLive(SongSlideItem? slide, bool byOperator = true)
     {
         if (slide is null) return;
-        SendItemToLive(slide.Item);
+        SendItemToLive(slide.Item, byOperator);
         slide.IsLive = true;
         _lastFollowIndex = NowSingingSlides.IndexOf(slide);
     }
@@ -1694,6 +1715,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         var theme = _themes.ResolveFor(SlideType.Note);
         var deck = DeckBuilder.BuildNote(card.Title, card.Body, string.Empty, theme, card.Note.SplitMode, card.Note.LinesPerSlide);
         _projection.ProjectDeck(new SlideDeck(deck.Slides, page.Index));
+        MediaPlayback.MakeWayForText();
         SetLiveSlideType(SlideType.Note);
 
         foreach (var slide in NowSingingSlides) { slide.IsLive = false; slide.IsSuggested = false; }
@@ -1746,6 +1768,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         if (item is null) return;
         var theme = _themes.ResolveFor(SlideType.Scripture);
         _projection.ProjectDeck(DeckBuilder.Build(SlideType.Scripture, item.Title, item.Body, item.Footer, theme));
+        MediaPlayback.MakeWayForText();
         _liveScriptureRef = item.IsScripture ? ScriptureReferenceParser.TryParse(item.Title) : null;
         SetLiveSlideType(SlideType.Scripture);
         foreach (var slide in NowSingingSlides) { slide.IsLive = false; slide.IsSuggested = false; }
@@ -1855,6 +1878,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
     {
         if (card is null || !card.IsReady) return;
         ContentSearch.SelectedTranslation = card.Translation;
+        MediaPlayback.MakeWayForText();
     }
 
     private bool TrySetCompare(string code, bool selected)
@@ -2330,7 +2354,10 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
     public void AdvanceForward()
     {
         if (_projection.MoveNext())
+        {
+            PagedByArrow();
             return;
+        }
         AdvanceLiveVerse(+1);
     }
 
@@ -2340,8 +2367,17 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
     public void AdvanceBackward()
     {
         if (_projection.MovePrev())
+        {
+            PagedByArrow();
             return;
+        }
         AdvanceLiveVerse(-1);
+    }
+
+    /// <summary>On the Media tab a stray arrow key must not stop the clip.</summary>
+    private void PagedByArrow()
+    {
+        if (!IsMediaMode) MediaPlayback.MakeWayForText();
     }
 
     private void AdvanceLiveVerse(int direction)
@@ -2355,7 +2391,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
 
         var item = results[next];
         ContentSearch.SelectedItem = item;
-        SendItemToLive(item);
+        SendItemToLive(item, byOperator: !IsMediaMode);
     }
 
     private int IndexOfLiveVerse()
@@ -2723,6 +2759,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
     {
         var target = DateTime.UtcNow.AddMinutes(Math.Max(0, minutes));
         _projection.ProjectSlide(Slide.Countdown(target, heading?.Trim() ?? string.Empty, doneMessage?.Trim() ?? string.Empty));
+        MediaPlayback.MakeWayForText();
         SetLiveSlideType(SlideType.Countdown);
         StatusText = $"Countdown started — {minutes:0.#} min";
     }
@@ -2747,6 +2784,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
     public void ShowClock(string heading, string format = "h:mm tt")
     {
         _projection.ProjectSlide(Slide.Clock(heading?.Trim() ?? string.Empty, format));
+        MediaPlayback.MakeWayForText();
         SetLiveSlideType(SlideType.Clock);
         StatusText = "Clock on screen";
     }
@@ -2831,7 +2869,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
             && SongLiveSync.TryMatch(live.Key, RebuiltSectionKeys(), out index);
         if (!SongLiveSync.ShouldRefreshLive(savedIsLive, exists) || index < 0)
             return;
-        SendSlideLive(NowSingingSlides[index]);
+        SendSlideLive(NowSingingSlides[index], byOperator: false);
     }
 
     /// <summary>Opens the playlist's song in Now Singing (Songs mode setlist).</summary>

@@ -1,5 +1,3 @@
-using ChurchProjection.Core.Models.Slides;
-
 namespace ChurchProjection.Core.Models.Theme;
 
 public enum ThemeBackgroundKind
@@ -22,6 +20,12 @@ public enum ThemeBackgroundKind
     /// designed to sit on top of swappable media (e.g. a lower third over a motion loop).
     /// </summary>
     Placeholder,
+
+    /// <summary>
+    /// Nothing behind the text, not even live media. NDI sends real alpha so OBS composites the
+    /// text over its own camera; the HDMI projector shows the text on black.
+    /// </summary>
+    Transparent,
 }
 
 public enum ThemeTextAlign { Left, Center, Right }
@@ -32,12 +36,6 @@ public enum ThemeLayout { FullScreen, LowerThird }
 
 /// <summary>How a background image is fitted to the screen.</summary>
 public enum ThemeImageFit { Fill, Uniform, UniformToFill }
-
-/// <summary>Which slide field a text layer displays for a given content type.</summary>
-public enum ThemeContentField { None, Title, Body, Footer }
-
-/// <summary>Fixed text slots in a theme layout (Title / Body / Footer).</summary>
-public enum ThemeTextSlot { Title, Body, Footer }
 
 /// <summary>
 /// A decorative shape painted behind the text (accent bars, lower-third panels, color blocks).
@@ -81,7 +79,7 @@ public sealed class ThemeShape
 /// <summary>
 /// A positionable text box within the 1920x1080 design canvas. Coordinates are absolute in that
 /// canvas space; the renderer scales the canvas uniformly to the real output resolution. This is
-/// what lets a theme place the title/body/footer (ProPresenter-style) anywhere on screen.
+/// what lets a theme place the title/body/footer anywhere on screen.
 /// </summary>
 public sealed class ThemeRegion
 {
@@ -133,54 +131,16 @@ public sealed class ThemeRegion
     public double MinFontSize { get; set; } = 24;
     public double MaxFontSize { get; set; } = 140;
 
-    /// <summary>Per content-type bindings — which slide field this layer shows when projecting.</summary>
-    public ThemeContentField ScriptureField { get; set; }
-    public ThemeContentField SongField { get; set; }
-    public ThemeContentField NoteField { get; set; }
-    public ThemeContentField AnnouncementField { get; set; }
+    /// <summary>This layer's own shadow and outline. Null on themes saved before layers had their own;
+    /// see <see cref="Theme.ResolveTextEffects"/>.</summary>
+    public ThemeTextEffects? Effects { get; set; }
 
-    public ThemeContentField GetContentField(SlideType slideType) => slideType switch
+    public ThemeRegion Clone()
     {
-        SlideType.Scripture => ScriptureField,
-        SlideType.Lyric => SongField,
-        SlideType.Note => NoteField,
-        SlideType.Announcement => AnnouncementField,
-        _ => ThemeContentField.None,
-    };
-
-    public static string ResolveSlideText(string title, string body, string footer, ThemeContentField field)
-        => field switch
-        {
-            ThemeContentField.Title => title,
-            ThemeContentField.Body => body,
-            ThemeContentField.Footer => footer,
-            _ => "",
-        };
-
-    /// <summary>Seeds per-content bindings for a newly added Title/Body/Footer layer.</summary>
-    public void ApplyDefaultContentBindings(ThemeTextSlot slot)
-    {
-        switch (slot)
-        {
-            case ThemeTextSlot.Title:
-                ScriptureField = ThemeContentField.Title;
-                SongField = ThemeContentField.Title;
-                NoteField = ThemeContentField.Title;
-                AnnouncementField = ThemeContentField.Title;
-                break;
-            case ThemeTextSlot.Body:
-                ScriptureField = ThemeContentField.Body;
-                SongField = ThemeContentField.Body;
-                NoteField = ThemeContentField.Body;
-                AnnouncementField = ThemeContentField.Body;
-                break;
-            case ThemeTextSlot.Footer:
-                ScriptureField = ThemeContentField.Footer;
-                break;
-        }
+        var clone = (ThemeRegion)MemberwiseClone();
+        clone.Effects = Effects?.Clone();
+        return clone;
     }
-
-    public ThemeRegion Clone() => (ThemeRegion)MemberwiseClone();
 }
 
 /// <summary>
@@ -258,9 +218,6 @@ public sealed class Theme
         TitleRegion = title.Clone();
         BodyRegion = body.Clone();
         FooterRegion = footer.Clone();
-        TitleRegion.ApplyDefaultContentBindings(ThemeTextSlot.Title);
-        BodyRegion.ApplyDefaultContentBindings(ThemeTextSlot.Body);
-        FooterRegion.ApplyDefaultContentBindings(ThemeTextSlot.Footer);
     }
 
     public ThemeBackgroundKind BackgroundKind { get; set; } = ThemeBackgroundKind.Solid;
@@ -273,6 +230,7 @@ public sealed class Theme
     /// fresh lower-third theme no longer starts with a forced black bar.</summary>
     public string LowerThirdBarColor { get; set; } = "#00000000";
 
+    // Shadow and outline for layers that have none of their own (presets and older themes).
     public bool OutlineEnabled { get; set; }
     public string OutlineColor { get; set; } = "#FF000000";
     public double OutlineWidth { get; set; } = 2;
@@ -284,6 +242,30 @@ public sealed class Theme
     public double ShadowOffsetY { get; set; } = 2;
     public double ShadowOpacity { get; set; } = 0.85;
 
+    /// <summary>The shadow and outline a layer is drawn with: its own, or the theme's. The footer never drew
+    /// the theme's outline, so it doesn't inherit one.</summary>
+    public ThemeTextEffects ResolveTextEffects(ThemeRegion? region, bool isFooter = false)
+        => region?.Effects ?? new ThemeTextEffects
+        {
+            OutlineEnabled = OutlineEnabled && !isFooter,
+            OutlineColor = OutlineColor,
+            OutlineWidth = OutlineWidth,
+            ShadowEnabled = ShadowEnabled,
+            ShadowColor = ShadowColor,
+            ShadowBlur = ShadowBlur,
+            ShadowOffsetX = ShadowOffsetX,
+            ShadowOffsetY = ShadowOffsetY,
+            ShadowOpacity = ShadowOpacity,
+        };
+
+    /// <summary>Gives every layer its own effects to edit, looking exactly as it does now.</summary>
+    public void EnsureLayerEffects()
+    {
+        foreach (var region in new[] { TitleRegion, BodyRegion, FooterRegion, TimerRegion })
+            if (region is not null)
+                region.Effects ??= ResolveTextEffects(region, isFooter: ReferenceEquals(region, FooterRegion));
+    }
+
     /// <summary>Decorative shapes painted behind the text (accent bars, panels).</summary>
     public List<ThemeShape> Shapes { get; set; } = [];
 
@@ -292,7 +274,7 @@ public sealed class Theme
     {
         ThemeBackgroundKind.KeyColorGreen => KeyGreen,
         ThemeBackgroundKind.KeyColorBlack => KeyBlack,
-        ThemeBackgroundKind.Placeholder or ThemeBackgroundKind.Image => "#00000000",
+        ThemeBackgroundKind.Placeholder or ThemeBackgroundKind.Image or ThemeBackgroundKind.Transparent => "#00000000",
         _ => BackgroundColor,
     };
 
@@ -320,22 +302,9 @@ public sealed class Theme
         return (title, body, footer);
     }
 
-    /// <summary>Body region used for pagination — the layer bound to <see cref="ThemeContentField.Body"/>.</summary>
-    public ThemeRegion ResolvePaginationRegion(SlideType slideType)
-    {
-        if (UsesLayerEditor || TitleRegion is not null || BodyRegion is not null || FooterRegion is not null)
-        {
-            foreach (var region in new[] { TitleRegion, BodyRegion, FooterRegion })
-            {
-                if (region?.GetContentField(slideType) == ThemeContentField.Body)
-                    return region;
-            }
-
-            return BodyRegion ?? TitleRegion ?? FooterRegion ?? ResolveRegions().Body;
-        }
-
-        return ResolveRegions().Body;
-    }
+    /// <summary>The box whose size decides how much text fits on one slide.</summary>
+    public ThemeRegion ResolvePaginationRegion()
+        => BodyRegion ?? TitleRegion ?? FooterRegion ?? ResolveRegions().Body;
 
     /// <summary>Inner box the renderer actually paints — region minus text padding.</summary>
     public (double Width, double Height) UsablePaginationBox(ThemeRegion region)

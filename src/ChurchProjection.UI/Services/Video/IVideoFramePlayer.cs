@@ -29,6 +29,12 @@ public interface IVideoFramePlayer : IDisposable
 
     /// <summary>Switch the audio output device on an already-playing clip.</summary>
     void SetAudioDevice(string? deviceId);
+
+    /// <summary>
+    /// Also hands the clip's sound to this listener as it plays (null stops). Called on a background
+    /// thread; what this computer plays is unaffected. Clips opened without audio never call it.
+    /// </summary>
+    void SetAudioListener(Action<MediaAudioBlock>? listener);
 }
 
 /// <summary>Which native decoder the factory will use.</summary>
@@ -38,11 +44,15 @@ public enum VideoFrameEngine
     AvFoundation,
 }
 
-/// <summary>Start options for <see cref="VideoFramePlayerFactory"/>.</summary>
+/// <summary>
+/// Start options for <see cref="VideoFramePlayerFactory"/>. <c>ShareAudio</c> is set when something other
+/// than this computer's speakers (NDI) will want the sound; LibVLC has to be told before it starts.
+/// </summary>
 public sealed record VideoPlayRequest(
     string Path,
     bool Loop = false,
     bool Audio = false,
     string? AudioDeviceId = null,
     int MaxWidth = 1280,
-    int MaxHeight = 720);
+    int MaxHeight = 720,
+    bool ShareAudio = false);

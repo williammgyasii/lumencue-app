@@ -64,10 +64,6 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
     private IBrush _titleBrush = new SolidColorBrush(Color.Parse("#CCFFFFFF"));
     private IBrush _footerBrush = new SolidColorBrush(Color.Parse("#99FFFFFF"));
 
-    private IBrush? _outlineBrush;
-    private double _outlineThickness;
-    private IEffect? _textShadow;
-
     private bool _isLowerThird;
     private Thickness _contentPadding = new(60, 40);
 
@@ -77,7 +73,7 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
     // Background layering: the theme's own background image vs. the operator's swappable live layer.
     private Bitmap? _themeBackgroundImage;
     private string? _themeBackgroundPath;
-    private bool _themeIsPlaceholder;
+    private ThemeBackgroundKind _themeKind = ThemeBackgroundKind.Solid;
     private Bitmap? _liveFrame;
 
     // Announcement layer: a full graphic / lower-third / video painted on top of everything.
@@ -135,6 +131,15 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
 
     /// <summary>True while an announcement is live, the Media layer is enabled, and it should cover the screen.</summary>
     public bool ShowAnnouncement => _announcementImage is not null && _mediaLayerEnabled;
+
+    /// <summary>
+    /// The clip's current frame when it is all this screen shows: nothing over it and not faded.
+    /// NDI sends it as is, which is what keeps video smooth there.
+    /// </summary>
+    public WriteableBitmap? FullScreenClipFrame =>
+        ShowAnnouncement && _mediaLayerOpacity >= 1 && !ShowWord && !ShowOverlay && !ShowAlert
+            ? _announcementImage as WriteableBitmap
+            : null;
 
     // ----- Compositing layers (per channel) -----
 
@@ -421,12 +426,12 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
         }
 
         var (titleReg, bodyReg, footerReg) = _appliedTheme.ResolveActiveRegions();
-        ApplyRegionSlot(TitleRegion, titleReg, ThemeContentField.Title);
-        ApplyRegionSlot(BodyRegion, bodyReg, ThemeContentField.Body);
-        ApplyRegionSlot(FooterRegion, footerReg, ThemeContentField.Footer);
+        ApplyRegionSlot(TitleRegion, titleReg, SlideTitle);
+        ApplyRegionSlot(BodyRegion, bodyReg, SlideBody);
+        ApplyRegionSlot(FooterRegion, footerReg, SlideFooter);
     }
 
-    private void ApplyRegionSlot(RegionVm vm, ThemeRegion? region, ThemeContentField legacyFallback)
+    private void ApplyRegionSlot(RegionVm vm, ThemeRegion? region, string text)
     {
         if (region is null)
         {
@@ -436,11 +441,7 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
         }
 
         vm.Visible = region.Visible;
-        var field = region.GetContentField(_currentSlideType);
-        if (field == ThemeContentField.None)
-            field = legacyFallback;
-        vm.DisplayText = ThemeRegion.ResolveSlideText(
-            SlideTitle, SlideBody, SlideFooter, field);
+        vm.DisplayText = text;
     }
 
     public void Dispose()
@@ -483,7 +484,25 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
     public FontWeight FontWeight { get => _fontWeight; set => this.RaiseAndSetIfChanged(ref _fontWeight, value); }
     public TextAlignment TextAlignment { get => _textAlignment; set => this.RaiseAndSetIfChanged(ref _textAlignment, value); }
 
-    public IBrush BackgroundBrush { get => _backgroundBrush; set => this.RaiseAndSetIfChanged(ref _backgroundBrush, value); }
+    public IBrush BackgroundBrush
+    {
+        get => _backgroundBrush;
+        set
+        {
+            this.RaiseAndSetIfChanged(ref _backgroundBrush, value);
+            this.RaisePropertyChanged(nameof(ScreenBrush));
+        }
+    }
+
+    /// <summary>True while a Transparent theme is live: the NDI feed sends real alpha.</summary>
+    public bool KeepsNdiAlpha => ThemeBackgroundResolve.KeepsAlpha(_themeKind);
+
+    /// <summary>The canvas underlay. Clear under a Transparent theme so NDI carries alpha.</summary>
+    public IBrush CanvasBaseBrush => KeepsNdiAlpha ? Brushes.Transparent : Brushes.Black;
+
+    /// <summary>The HDMI projector window's fill. A screen can't be see-through, so a Transparent theme shows on black.</summary>
+    public IBrush ScreenBrush => KeepsNdiAlpha ? Brushes.Black : BackgroundBrush;
+
     public Bitmap? BackgroundImage { get => _backgroundImage; set => this.RaiseAndSetIfChanged(ref _backgroundImage, value); }
     public bool HasBackgroundImage { get => _hasBackgroundImage; set => this.RaiseAndSetIfChanged(ref _hasBackgroundImage, value); }
     public bool ShowPlaceholderStandIn { get => _showPlaceholderStandIn; set => this.RaiseAndSetIfChanged(ref _showPlaceholderStandIn, value); }
@@ -494,9 +513,6 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
     public IBrush TitleBrush { get => _titleBrush; set => this.RaiseAndSetIfChanged(ref _titleBrush, value); }
     public IBrush FooterBrush { get => _footerBrush; set => this.RaiseAndSetIfChanged(ref _footerBrush, value); }
 
-    public IBrush? OutlineBrush { get => _outlineBrush; set => this.RaiseAndSetIfChanged(ref _outlineBrush, value); }
-    public double OutlineThickness { get => _outlineThickness; set => this.RaiseAndSetIfChanged(ref _outlineThickness, value); }
-    public IEffect? TextShadow { get => _textShadow; set => this.RaiseAndSetIfChanged(ref _textShadow, value); }
 
     public bool IsLowerThird
     {
@@ -544,31 +560,9 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
         FooterBrush = ParseBrush(t.FooterColor, Brushes.Gray);
         BackgroundBrush = ParseBrush(t.EffectiveBackgroundColor, Brushes.Black);
 
-        _themeIsPlaceholder = t.BackgroundKind == ThemeBackgroundKind.Placeholder;
+        SetThemeKind(t.BackgroundKind);
         LoadBackgroundImage(t);
         RefreshBackground();
-
-        if (t.OutlineEnabled)
-        {
-            OutlineBrush = ParseBrush(t.OutlineColor, Brushes.Black);
-            OutlineThickness = t.OutlineWidth;
-        }
-        else
-        {
-            OutlineBrush = null;
-            OutlineThickness = 0;
-        }
-
-        TextShadow = t.ShadowEnabled
-            ? new DropShadowEffect
-            {
-                BlurRadius = t.ShadowBlur,
-                OffsetX = t.ShadowOffsetX,
-                OffsetY = t.ShadowOffsetY,
-                Color = ParseColor(t.ShadowColor, Colors.Black),
-                Opacity = t.ShadowOpacity,
-            }
-            : null;
 
         BackgroundImageStretch = t.ImageFit switch
         {
@@ -598,6 +592,10 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
         TimerFontSize = t.TimerFontSize;
         TimerBrush = ParseBrush(t.TimerColor, Brushes.White);
         RefreshTimerRegion();
+        TitleRegion.ApplyEffects(t.ResolveTextEffects(title));
+        BodyRegion.ApplyEffects(t.ResolveTextEffects(body));
+        FooterRegion.ApplyEffects(t.ResolveTextEffects(footer, isFooter: true));
+        TimerRegion.ApplyEffects(t.ResolveTextEffects(t.TimerRegion));
         TitleRegion.SetLiveFrame(_liveFrame);
         BodyRegion.SetLiveFrame(_liveFrame);
         FooterRegion.SetLiveFrame(_liveFrame);
@@ -677,7 +675,7 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
             return;
         }
 
-        var kind = _themeIsPlaceholder ? ThemeBackgroundKind.Placeholder
+        var kind = _themeKind is ThemeBackgroundKind.Placeholder or ThemeBackgroundKind.Transparent ? _themeKind
             : _themeBackgroundImage is not null ? ThemeBackgroundKind.Image
             : ThemeBackgroundKind.Solid;
         var paint = ThemeBackgroundResolve.Choose(kind, _liveFrame is not null, _themeBackgroundImage is not null);
@@ -701,17 +699,28 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
     }
 
     /// <summary>
-    /// Blank clears slide text but must always output solid black — not the content theme's
-    /// background (e.g. ATEM chroma green for lower-thirds).
+    /// Blank clears slide text and outputs solid black — not the content theme's background
+    /// (e.g. ATEM chroma green for lower-thirds). Under a Transparent theme it stays clear, so OBS
+    /// doesn't flash black over its camera.
     /// </summary>
     private void ApplyBlankScreen()
     {
-        BackgroundBrush = Brushes.Black;
-        _themeIsPlaceholder = false;
+        if (!KeepsNdiAlpha)
+            SetThemeKind(ThemeBackgroundKind.Solid);
+        BackgroundBrush = KeepsNdiAlpha ? Brushes.Transparent : Brushes.Black;
         _themeBackgroundImage = null;
         BackgroundImage = null;
         HasBackgroundImage = false;
         ShowPlaceholderStandIn = false;
+    }
+
+    private void SetThemeKind(ThemeBackgroundKind kind)
+    {
+        if (_themeKind == kind) return;
+        _themeKind = kind;
+        this.RaisePropertyChanged(nameof(KeepsNdiAlpha));
+        this.RaisePropertyChanged(nameof(CanvasBaseBrush));
+        this.RaisePropertyChanged(nameof(ScreenBrush));
     }
 
     /// <summary>Applies a per-channel layer snapshot: enable/opacity for every layer plus the overlay logo
@@ -768,12 +777,6 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
         try { return new SolidColorBrush(Color.Parse(hex)); }
         catch { return fallback; }
     }
-
-    private static Color ParseColor(string hex, Color fallback)
-    {
-        try { return Color.Parse(hex); }
-        catch { return fallback; }
-    }
 }
 
 /// <summary>Bindable geometry + alignment for one positioned text box on the projector canvas.</summary>
@@ -795,6 +798,9 @@ public sealed class RegionVm : ReactiveObject
     private Stretch _backgroundImageStretch = Stretch.UniformToFill;
     private ITransform? _backgroundImageTransform;
     private Thickness _textPadding;
+    private IBrush? _outlineBrush;
+    private double _outlineThickness;
+    private IEffect? _textShadow;
 
     public double X { get => _x; set => this.RaiseAndSetIfChanged(ref _x, value); }
     public double Y { get => _y; set => this.RaiseAndSetIfChanged(ref _y, value); }
@@ -822,6 +828,28 @@ public sealed class RegionVm : ReactiveObject
 
     /// <summary>Inner padding between the box edges and the text.</summary>
     public Thickness TextPadding { get => _textPadding; set => this.RaiseAndSetIfChanged(ref _textPadding, value); }
+
+    public IBrush? OutlineBrush { get => _outlineBrush; private set => this.RaiseAndSetIfChanged(ref _outlineBrush, value); }
+    public double OutlineThickness { get => _outlineThickness; private set => this.RaiseAndSetIfChanged(ref _outlineThickness, value); }
+    public IEffect? TextShadow { get => _textShadow; private set => this.RaiseAndSetIfChanged(ref _textShadow, value); }
+
+    public void ApplyEffects(ThemeTextEffects e)
+    {
+        OutlineBrush = e.OutlineEnabled ? new SolidColorBrush(ParseColor(e.OutlineColor)) : null;
+        OutlineThickness = e.OutlineEnabled ? e.OutlineWidth : 0;
+        TextShadow = e.ShadowEnabled
+            ? new DropShadowEffect
+            {
+                BlurRadius = e.ShadowBlur,
+                OffsetX = e.ShadowOffsetX,
+                OffsetY = e.ShadowOffsetY,
+                Color = ParseColor(e.ShadowColor),
+                Opacity = e.ShadowOpacity,
+            }
+            : null;
+    }
+
+    private static Color ParseColor(string hex) => Color.TryParse(hex, out var color) ? color : Colors.Black;
 
     /// <summary>True when this box paints the operator's live background (image or video) rather than a still.</summary>
     public bool UseLiveBackground { get => _useLiveBackground; private set => this.RaiseAndSetIfChanged(ref _useLiveBackground, value); }

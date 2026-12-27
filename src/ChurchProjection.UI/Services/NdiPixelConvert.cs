@@ -1,12 +1,13 @@
 namespace ChurchProjection.UI.Services;
 
 /// <summary>
-/// Avalonia/Skia on Mac often stores RenderTargetBitmap pixels as RGBA.
-/// NDI's VideoFrame FourCC is BGRA (straight, opaque). This converts one to the other.
+/// Avalonia/Skia on Mac often stores RenderTargetBitmap pixels as RGBA, premultiplied.
+/// NDI's BGRA FourCC wants straight (not premultiplied) colour. Without <c>keepAlpha</c> every
+/// pixel is flattened onto black and sent opaque.
 /// </summary>
 public static class NdiPixelConvert
 {
-    public static void ToStraightOpaqueBgra(byte[] pixels, int width, int height, int stride, bool sourceIsRgba)
+    public static void ToStraightBgra(byte[] pixels, int width, int height, int stride, bool sourceIsRgba, bool keepAlpha)
     {
         for (var y = 0; y < height; y++)
         {
@@ -47,7 +48,7 @@ public static class NdiPixelConvert
                 pixels[i] = b;
                 pixels[i + 1] = g;
                 pixels[i + 2] = r;
-                pixels[i + 3] = 255;
+                pixels[i + 3] = keepAlpha ? a : (byte)255;
             }
         }
     }

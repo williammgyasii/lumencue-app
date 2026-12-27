@@ -1,4 +1,3 @@
-using ChurchProjection.Core.Models.Slides;
 using ChurchProjection.Core.Models.Theme;
 using Xunit;
 
@@ -95,7 +94,7 @@ public class ThemeLayerTests
     }
 
     [Fact]
-    public void ResolvePaginationRegion_PrefersLayerBoundToBody()
+    public void ResolvePaginationRegion_UsesTheBodyLayer()
     {
         var theme = new Theme
         {
@@ -104,8 +103,6 @@ public class ThemeLayerTests
             {
                 Width = 600,
                 Height = 80,
-                ScriptureField = ThemeContentField.Title,
-                SongField = ThemeContentField.Title,
             },
             BodyRegion = new ThemeRegion
             {
@@ -113,41 +110,20 @@ public class ThemeLayerTests
                 Height = 400,
                 AutoFit = true,
                 MinFontSize = 28,
-                ScriptureField = ThemeContentField.Body,
-                SongField = ThemeContentField.Body,
             },
         };
 
-        var region = theme.ResolvePaginationRegion(SlideType.Scripture);
+        var region = theme.ResolvePaginationRegion();
 
         Assert.Same(theme.BodyRegion, region);
         Assert.True(region.AutoFit);
     }
 
     [Fact]
-    public void ThemeRegion_DefaultBindings_RouteScriptureReferenceToFooter()
-    {
-        var footer = new ThemeRegion();
-        footer.ApplyDefaultContentBindings(ThemeTextSlot.Footer);
-
-        Assert.Equal(ThemeContentField.Footer, footer.GetContentField(SlideType.Scripture));
-        Assert.Equal(ThemeContentField.None, footer.GetContentField(SlideType.Lyric));
-    }
-
-    [Fact]
-    public void ThemeRegion_ResolveSlideText_MapsFields()
-    {
-        Assert.Equal("Ref", ThemeRegion.ResolveSlideText("Ref", "Verse", "Foot", ThemeContentField.Title));
-        Assert.Equal("Verse", ThemeRegion.ResolveSlideText("Ref", "Verse", "Foot", ThemeContentField.Body));
-        Assert.Equal("Foot", ThemeRegion.ResolveSlideText("Ref", "Verse", "Foot", ThemeContentField.Footer));
-        Assert.Equal("", ThemeRegion.ResolveSlideText("Ref", "Verse", "Foot", ThemeContentField.None));
-    }
-
-    [Fact]
-    public void StudioBackground_OffersSolidImagePlaceholder_AndMapsKeyColorsToSolid()
+    public void StudioBackground_OffersSolidImagePlaceholderTransparent_AndMapsKeyColorsToSolid()
     {
         Assert.Equal(
-            [ThemeBackgroundKind.Solid, ThemeBackgroundKind.Image, ThemeBackgroundKind.Placeholder],
+            [ThemeBackgroundKind.Solid, ThemeBackgroundKind.Image, ThemeBackgroundKind.Placeholder, ThemeBackgroundKind.Transparent],
             ThemeBackgroundStudio.EditorTypes);
 
         Assert.Equal(ThemeBackgroundKind.Solid, ThemeBackgroundStudio.ForEditor(ThemeBackgroundKind.KeyColorGreen));
@@ -283,13 +259,13 @@ public class ThemeLayerTests
     }
 
     [Fact]
-    public void ImportedTheme_SeedsLayerEditorAndBindings()
+    public void ImportedTheme_SeedsLayerEditorWithAllThreeTextLayers()
     {
         var theme = ThemeImporter.FromImage("Test", "C:/art/lt.png", 1920, 1080);
 
         Assert.True(theme.UsesLayerEditor);
-        Assert.Equal(ThemeContentField.Title, theme.TitleRegion!.GetContentField(SlideType.Scripture));
-        Assert.Equal(ThemeContentField.Body, theme.BodyRegion!.GetContentField(SlideType.Lyric));
-        Assert.Equal(ThemeContentField.Footer, theme.FooterRegion!.GetContentField(SlideType.Scripture));
+        Assert.NotNull(theme.TitleRegion);
+        Assert.NotNull(theme.BodyRegion);
+        Assert.NotNull(theme.FooterRegion);
     }
 }

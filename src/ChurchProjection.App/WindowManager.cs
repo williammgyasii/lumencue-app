@@ -2,7 +2,6 @@ using System.Reactive.Linq;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
-using ChurchProjection.Core.Models.Slides;
 using ChurchProjection.Core.Services;
 using ChurchProjection.Infrastructure.Data;
 using ChurchProjection.UI.Services;
@@ -14,21 +13,19 @@ using Serilog;
 namespace ChurchProjection.App;
 
 /// <summary>
-/// Owns the operator window plus one projector window per active screen, and routes ProPresenter.
+/// Owns the operator window plus one projector window per active screen, and the NDI output.
 /// Every screen renders the single program feed; screens differ only by their name and assigned view
 /// (theme), and media can be targeted at one screen or all of them.
 /// </summary>
 public class WindowManager
 {
     private const string LayoutKey = "output_layout";
-    private const string PpOutputKey = "propresenter";
     private const string NdiOutputKey = "ndi";
     private const string WindowedKey = "windowed";
 
     private readonly OperatorViewModel _operatorVm;
     private readonly IProjectionService _projection;
     private readonly IThemeService _themes;
-    private readonly IProPresenterService _proPresenter;
     private readonly SettingsRepository _settings;
     private readonly ILiveBackgroundService _liveBackground;
     private readonly IAnnouncementService _announcements;
@@ -36,8 +33,8 @@ public class WindowManager
     private readonly INdiOutputService _ndi;
 
     private readonly Dictionary<string, DisplayWindow> _windows = [];
-    private IDisposable? _ppFeedSub;
     private ProjectorViewModel? _ndiViewModel;
+    private IDisposable? _ndiSound;
     private bool _screenOutputEnabled = true;
 
     private OperatorWindow? _operatorWindow;
@@ -47,7 +44,6 @@ public class WindowManager
         OperatorViewModel operatorVm,
         IProjectionService projection,
         IThemeService themes,
-        IProPresenterService proPresenter,
         SettingsRepository settings,
         ILiveBackgroundService liveBackground,
         IAnnouncementService announcements,
@@ -57,7 +53,6 @@ public class WindowManager
         _operatorVm = operatorVm;
         _projection = projection;
         _themes = themes;
-        _proPresenter = proPresenter;
         _settings = settings;
         _liveBackground = liveBackground;
         _announcements = announcements;
@@ -101,7 +96,6 @@ public class WindowManager
             var kind = d.IsWindowedPreview ? OutputKind.Windowed : OutputKind.Display;
             _operatorVm.Outputs.Add(new OutputRow(d.Key, kind, d.Name, d, _operatorVm.ThemeOptions));
         }
-        _operatorVm.Outputs.Add(new OutputRow(PpOutputKey, OutputKind.ProPresenter, "ProPresenter", null, _operatorVm.ThemeOptions));
         _operatorVm.Outputs.Add(new OutputRow(NdiOutputKey, OutputKind.Ndi, "NDI (OBS)", null, _operatorVm.ThemeOptions));
 
         var saved = await LoadLayoutAsync();
@@ -187,18 +181,9 @@ public class WindowManager
             if (state is not null)
             {
                 row.IsActive = state.Active;
-                if (state.Active && row.Kind != OutputKind.ProPresenter)
+                if (state.Active)
                     anyDisplayActive = true;
             }
-        }
-
-        // First run: if ProPresenter is already configured, default its output on (migrates the
-        // previous standalone ProPresenter toggle).
-        var ppRow = _operatorVm.Outputs.FirstOrDefault(o => o.Kind == OutputKind.ProPresenter);
-        if (ppRow is not null && saved.All(s => s.Key != PpOutputKey)
-            && !string.IsNullOrWhiteSpace(_proPresenter.Settings.MessageName))
-        {
-            ppRow.IsActive = true;
         }
 
         // First run (no display saved active): default a sensible single Main screen so there is
@@ -232,9 +217,6 @@ public class WindowManager
     {
         switch (row.Kind)
         {
-            case OutputKind.ProPresenter:
-                ApplyProPresenter(row);
-                break;
             case OutputKind.Ndi:
                 ApplyNdi(row);
                 break;
@@ -279,31 +261,18 @@ public class WindowManager
         Log.Information("Screen '{Name}' → view {View}", row.Name, row.ThemeOverride ?? "(follow content)");
     }
 
-    private void ApplyProPresenter(OutputRow row)
+    private void ApplyNdi(OutputRow row)
     {
-        _ppFeedSub?.Dispose();
-        _ppFeedSub = null;
-
-        if (!row.IsActive)
+        if (row.IsActive && _screenOutputEnabled && _ndi.IsRunning && _ndiViewModel is not null)
         {
-            _ = _proPresenter.ClearAsync();
+            // Already sending: swap the view live, so receivers never lose the source.
+            _ndiViewModel.SetThemeOverride(row.ThemeOverride);
+            Log.Information("NDI output → view {View}", row.ThemeOverride ?? "(follow content)");
             return;
         }
 
-        _ppFeedSub = _projection.CurrentSlide
-            .Subscribe(slide =>
-            {
-                if (slide.Type == SlideType.Blank)
-                    _ = _proPresenter.ClearAsync();
-                else
-                    _ = _proPresenter.ShowAsync(slide.Title, slide.Body);
-            });
-
-        Log.Information("ProPresenter output → program feed");
-    }
-
-    private void ApplyNdi(OutputRow row)
-    {
+        _ndiSound?.Dispose();
+        _ndiSound = null;
         _ndi.Stop();
         _ndiViewModel?.Dispose();
         _ndiViewModel = null;
@@ -320,6 +289,7 @@ public class WindowManager
         _ndiViewModel = new ProjectorViewModel(
             _projection, _themes, row.ThemeOverride, _liveBackground, _announcements, NdiOutputKey, _layers);
         _ndi.Start(_ndiViewModel);
+        _ndiSound = _announcements.ListenAudio(NdiOutputKey, _ndi.SendAudio);
         Log.Information("NDI output → program feed as '{Source}'", _ndi.SourceName);
     }
 

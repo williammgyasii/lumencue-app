@@ -33,6 +33,11 @@ if [[ -f "$LOCAL_CFG" ]]; then
 fi
 echo "Verified: no appsettings.local.json in build."
 
+if [[ ! -f "$APP_OUT/liblumenvideo.dylib" ]]; then
+  echo "ERROR: liblumenvideo.dylib is missing — videos would not play on installed Macs." >&2
+  exit 1
+fi
+
 if ! command -v vpk >/dev/null 2>&1; then
   echo "==> Installing Velopack CLI (vpk)..."
   dotnet tool install --global vpk

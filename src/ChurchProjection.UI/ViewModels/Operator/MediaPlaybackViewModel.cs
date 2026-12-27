@@ -60,11 +60,12 @@ public sealed class MediaPlaybackViewModel : ReactiveObject, IDisposable
 
     private AudioOutputOption? _selectedAudioDevice;
     private MediaTargetOption? _selectedTarget;
+    private string _pickedKey = MediaTarget.AllScreens;
+    private bool _rebuildingTargets;
     private MediaFolderOption _selectedFolder;
     private string _newFolderName = string.Empty;
     private bool _isNamingFolder;
 
-    private bool _hasLiveOnTarget;
     private bool _hasAnyLive;
     private bool _hasVideoLive;
     private bool _isPaused;
@@ -88,7 +89,6 @@ public sealed class MediaPlaybackViewModel : ReactiveObject, IDisposable
 
     public ReactiveCommand<MediaTileViewModel, Unit> SelectCommand { get; }
     public ReactiveCommand<MediaTileViewModel, Unit> RemoveCommand { get; }
-    public ReactiveCommand<Unit, Unit> StopCommand { get; }
     public ReactiveCommand<Unit, Unit> ClearAllCommand { get; }
     public ReactiveCommand<Unit, Unit> PlayPauseCommand { get; }
     public ReactiveCommand<Unit, Unit> SkipBackCommand { get; }
@@ -109,7 +109,6 @@ public sealed class MediaPlaybackViewModel : ReactiveObject, IDisposable
 
         SelectCommand = ReactiveCommand.Create<MediaTileViewModel>(t => _service.Select(TargetKey, t.Model));
         RemoveCommand = ReactiveCommand.CreateFromTask<MediaTileViewModel>(t => _service.RemoveAsync(t.Model));
-        StopCommand = ReactiveCommand.Create(() => _service.Select(TargetKey, null));
         ClearAllCommand = ReactiveCommand.Create(() =>
         {
             // Pull media off every target at once (All-screens plus any per-screen overrides).
@@ -154,16 +153,37 @@ public sealed class MediaPlaybackViewModel : ReactiveObject, IDisposable
         _poll.Start();
     }
 
-    /// <summary>The screen (or All screens) tiles are sent to / cleared from, and whose transport is shown.</summary>
+    /// <summary>
+    /// The screen (or All screens) tiles are sent to, and whose transport is shown. When the operator picks
+    /// another one, the video playing on the old one goes with it.
+    /// </summary>
     public MediaTargetOption? SelectedTarget
     {
         get => _selectedTarget;
         set
         {
             this.RaiseAndSetIfChanged(ref _selectedTarget, value);
+            // The list rebuilding itself (a screen turned off) also lands here, and must not move anything.
+            if (value is not null && !_rebuildingTargets) TakeVideoTo(value.Key);
             RefreshLiveStates();
             PollTransport();
         }
+    }
+
+    /// <summary>
+    /// Moves the video on the previously picked screen to this one, from the start. A screen that already has
+    /// its own media keeps it, so picking it just shows its controls.
+    /// </summary>
+    private void TakeVideoTo(string key)
+    {
+        var from = _pickedKey;
+        _pickedKey = key;
+        if (from == key || _service.GetLive(key) is not null) return;
+        if (_service.GetLive(from) is not { Kind: AnnouncementMediaKind.Video } video) return;
+
+        _service.SetVolume(key, _volume);
+        _service.Select(from, null);
+        _service.Select(key, video);
     }
 
     private string TargetKey => _selectedTarget?.Key ?? MediaTarget.AllScreens;
@@ -225,6 +245,16 @@ public sealed class MediaPlaybackViewModel : ReactiveObject, IDisposable
         if (tile is not null) _service.Select(targetKey, tile.Model);
     }
 
+    /// <summary>
+    /// Text is going on air, so what plays on all screens stops and clears. Media pinned to one screen
+    /// (a lobby loop) stays there until it is cleared.
+    /// </summary>
+    public void MakeWayForText()
+    {
+        if (_service.GetLive(MediaTarget.AllScreens) is not null)
+            _service.Select(MediaTarget.AllScreens, null);
+    }
+
     /// <summary>Files a tile into a folder (or back to "All media" when <paramref name="collectionId"/>
     /// is null). Used by the per-tile right-click "Move to folder" menu.</summary>
     public Task MoveTileToFolder(MediaTileViewModel? tile, string? collectionId) =>
@@ -239,13 +269,6 @@ public sealed class MediaPlaybackViewModel : ReactiveObject, IDisposable
             this.RaiseAndSetIfChanged(ref _selectedAudioDevice, value);
             _service.SetAudioDevice(value?.Id ?? string.Empty);
         }
-    }
-
-    /// <summary>True when the selected target has anything live (image or video).</summary>
-    public bool HasLiveOnTarget
-    {
-        get => _hasLiveOnTarget;
-        private set => this.RaiseAndSetIfChanged(ref _hasLiveOnTarget, value);
     }
 
     /// <summary>True when any screen (any target) has media live — enables the global Clear.</summary>
@@ -328,7 +351,6 @@ public sealed class MediaPlaybackViewModel : ReactiveObject, IDisposable
     {
         var status = _service.ReadPlayback(TargetKey);
 
-        HasLiveOnTarget = status is not null;
         HasVideoLive = status is { IsVideo: true };
 
         if (status is { IsVideo: true })
@@ -354,13 +376,13 @@ public sealed class MediaPlaybackViewModel : ReactiveObject, IDisposable
 
     private void OnOutputsChanged(object? sender, NotifyCollectionChangedEventArgs e) => RebuildTargets();
 
-    /// <summary>Rebuilds the "Send to" list: All screens + each active physical/windowed screen, keeping
+    /// <summary>Rebuilds the "Send to" list: All screens + each active screen including NDI, keeping
     /// the current selection where possible. Re-subscribes to each screen's active/name changes.</summary>
     private void RebuildTargets()
     {
         foreach (var d in _rowSubs.Values) d.Dispose();
         _rowSubs.Clear();
-        foreach (var row in _outputs.Where(o => o.Kind is OutputKind.Display or OutputKind.Windowed))
+        foreach (var row in _outputs)
             _rowSubs[row] = row.WhenAnyValue(r => r.IsActive, r => r.Name)
                 .Skip(1)
                 .ObserveOn(RxApp.MainThreadScheduler)
@@ -368,12 +390,15 @@ public sealed class MediaPlaybackViewModel : ReactiveObject, IDisposable
 
         var keep = _selectedTarget?.Key ?? MediaTarget.AllScreens;
 
+        _rebuildingTargets = true;
         Targets.Clear();
         Targets.Add(new MediaTargetOption(MediaTarget.AllScreens, "All screens"));
-        foreach (var row in _outputs.Where(o => o.Kind is OutputKind.Display or OutputKind.Windowed && o.IsActive))
+        foreach (var row in _outputs.Where(o => o.IsActive))
             Targets.Add(new MediaTargetOption(row.Key, row.Name));
 
         SelectedTarget = Targets.FirstOrDefault(t => t.Key == keep) ?? Targets[0];
+        _pickedKey = TargetKey;
+        _rebuildingTargets = false;
         RefreshLiveStates();
     }
 
@@ -460,11 +485,11 @@ public sealed class MediaPlaybackViewModel : ReactiveObject, IDisposable
             t.LiveOn = liveOn.Count == 0 ? string.Empty : "LIVE: " + string.Join(", ", liveOn);
         }
 
-        // Summary for the always-on media bar: "<name> · <target>" per live channel.
-        NowPlaying = string.Join("    •    ", _liveByTarget.Select(kv =>
+        // Summary for the always-on media bar: "<name> · <targets>" per clip, however many screens share it.
+        NowPlaying = string.Join("    •    ", _liveByTarget.GroupBy(kv => kv.Value).Select(clip =>
         {
-            var media = _allItems.FirstOrDefault(i => i.Id == kv.Value);
-            return $"{media?.Name ?? "media"} · {TargetName(kv.Key)}";
+            var media = _allItems.FirstOrDefault(i => i.Id == clip.Key);
+            return $"{media?.Name ?? "media"} · {string.Join(", ", clip.Select(kv => TargetName(kv.Key)))}";
         }));
     }
 

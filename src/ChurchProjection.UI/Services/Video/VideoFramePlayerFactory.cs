@@ -25,7 +25,7 @@ public static class VideoFramePlayerFactory
             return new AvFoundationVideoFramePlayer(request, onFrame);
 
         if (request.Audio)
-            return new VlcMediaPlayer(request.Path, request.Loop, request.AudioDeviceId, onFrame);
+            return new VlcMediaPlayer(request.Path, request.Loop, request.AudioDeviceId, request.ShareAudio, onFrame);
 
         return new VlcBackgroundPlayer(request.Path, onFrame);
     }

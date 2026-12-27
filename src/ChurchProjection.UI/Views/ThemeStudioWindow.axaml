@@ -187,8 +187,6 @@
             <ProgressBar IsIndeterminate="True" Width="72" Height="3" VerticalAlignment="Center" />
             <TextBlock Text="Saving…" Foreground="#A78BFA" FontSize="12" VerticalAlignment="Center" />
           </StackPanel>
-          <TextBlock Text="Saved ✓" IsVisible="{Binding ShowSaveSuccess}" Foreground="#34D399" FontSize="12"
-                     FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,4,0" />
 
           <Button Classes="tsSave" Content="Save Theme" Command="{Binding SaveThemeCommand}" />
           <Button Classes="tsClose" Content="Close" Command="{Binding CloseCommand}"

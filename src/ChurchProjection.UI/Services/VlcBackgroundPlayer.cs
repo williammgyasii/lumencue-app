@@ -70,6 +70,7 @@ internal sealed class VlcBackgroundPlayer : IVideoFramePlayer
     public bool IsPaused => false;
     public void SetPaused(bool paused) { }
     public void SetAudioDevice(string? deviceId) { }
+    public void SetAudioListener(Action<MediaAudioBlock>? listener) { }
 
     private static WriteableBitmap NewBitmap() =>
         new(new PixelSize(Width, Height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);

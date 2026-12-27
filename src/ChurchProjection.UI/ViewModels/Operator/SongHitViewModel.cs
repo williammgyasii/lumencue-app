@@ -67,7 +67,7 @@ public class SongSlideItem : ReactiveObject
     /// <summary>The specific section this slide renders (same instance held by <see cref="Song"/>).</summary>
     public SongSection Section { get; }
 
-    /// <summary>ProPresenter-style colour for the slide's label bar, keyed off the section type.</summary>
+    /// <summary>Colour for the slide's label bar, keyed off the section type.</summary>
     public IBrush BarBrush { get; }
 
     /// <summary>True when this exact section is the one currently on the live output.</summary>

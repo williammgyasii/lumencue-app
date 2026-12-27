@@ -7,6 +7,7 @@ public enum ThemeBackgroundPaint
     ThemeImage,
     LiveMedia,
     PlaceholderStandIn,
+    None,
 }
 
 /// <summary>
@@ -20,6 +21,9 @@ public static class ThemeBackgroundResolve
         bool hasLiveFrame,
         bool hasThemeImage)
     {
+        if (kind == ThemeBackgroundKind.Transparent)
+            return ThemeBackgroundPaint.None;
+
         if (kind == ThemeBackgroundKind.Placeholder)
             return hasLiveFrame ? ThemeBackgroundPaint.LiveMedia : ThemeBackgroundPaint.PlaceholderStandIn;
 
@@ -35,4 +39,8 @@ public static class ThemeBackgroundResolve
     /// </summary>
     public static bool AcceptsLiveSelection(ThemeBackgroundKind kind)
         => kind == ThemeBackgroundKind.Placeholder;
+
+    /// <summary>Whether the NDI feed sends real alpha instead of flattening onto black.</summary>
+    public static bool KeepsAlpha(ThemeBackgroundKind kind)
+        => kind == ThemeBackgroundKind.Transparent;
 }

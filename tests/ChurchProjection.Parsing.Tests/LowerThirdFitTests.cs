@@ -17,7 +17,7 @@ public class LowerThirdFitTests
     public void Short_verse_fits_the_lower_third_box()
     {
         var theme = LowerThird();
-        var box = theme.UsablePaginationBox(theme.ResolvePaginationRegion(SlideType.Scripture));
+        var box = theme.UsablePaginationBox(theme.ResolvePaginationRegion());
 
         Assert.True(ThemeTextBox.Fits(
             "For God so loved the world.",
@@ -28,7 +28,7 @@ public class LowerThirdFitTests
     public void Tall_body_does_not_fit_the_lower_third_box()
     {
         var theme = LowerThird();
-        var box = theme.UsablePaginationBox(theme.ResolvePaginationRegion(SlideType.Scripture));
+        var box = theme.UsablePaginationBox(theme.ResolvePaginationRegion());
         var body = string.Join(' ', Enumerable.Repeat("overflow", 400));
 
         Assert.False(ThemeTextBox.Fits(

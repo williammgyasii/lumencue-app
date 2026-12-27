@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using Avalonia.Media.Imaging;
 using ChurchProjection.Core.Models.Projection;
+using ChurchProjection.UI.Services.Video;
 
 namespace ChurchProjection.UI.Services;
 
@@ -77,7 +78,11 @@ public interface IAnnouncementService
     /// the All-screens stream.</summary>
     IObservable<Bitmap?> FrameFor(string screenKey);
 
-    /// <summary>Sends media live on a target (null clears it). Videos start playing with sound.</summary>
+    /// <summary>Hands over the sound of whatever clip that screen is showing, on a background thread, until disposed.</summary>
+    IDisposable ListenAudio(string screenKey, Action<MediaAudioBlock> listener);
+
+    /// <summary>Sends media live on a target (null clears it). Videos start playing with sound; one that is
+    /// already playing on another target is joined where it is, and one already on this target starts over.</summary>
     void Select(string target, AnnouncementMedia? item);
 
     /// <summary>Routes announcement audio to the given device (empty = system default), live for any playing clips.</summary>

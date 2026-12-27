@@ -1,14 +1,15 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using ChurchProjection.Core.Models.Theme;
 using ChurchProjection.Core.Services;
+using ChurchProjection.UI.Services.Video;
 using ChurchProjection.UI.ViewModels;
 using ChurchProjection.UI.Views;
 using NewTek;
@@ -47,6 +48,19 @@ public sealed class NdiOutputService : INdiOutputService
     private bool _running;
     private ProjectorViewModel? _programFeed;
     private NdiPaintGate _paintGate = new();
+    private const double HealthReportMs = 10_000;
+    private readonly Stopwatch _clock = Stopwatch.StartNew();
+    private NdiHealthStats _health = new();
+    private double _lastTickMs = -1;
+    private double _lastReportMs;
+    private int _receivers = -1;
+    private bool _onProgram;
+    private bool? _keepsAlpha;
+    private bool _checkForEmptyFrame;
+    private NdiMediaFrameSender? _clipSender;
+    private WriteableBitmap? _lastClipFrame;
+    private readonly object _audioLock = new();
+    private long _audioFrames;
 
     public NdiOutputService()
     {
@@ -77,6 +91,7 @@ public sealed class NdiOutputService : INdiOutputService
         {
             _sender = new Sender(SourceName, clockVideo: NdiCaptureWindowChrome.ClockVideo, clockAudio: false);
             _videoFrame = new VideoFrame(Width, Height, 16f / 9f, FpsNumerator, FpsDenominator);
+            _clipSender = new NdiMediaFrameSender(_sender, Width, Height);
 
             // Avalonia only renders controls attached to a shown window; a bare Measure/Arrange yields black frames.
             _captureWindow = new Window
@@ -98,22 +113,7 @@ public sealed class NdiOutputService : INdiOutputService
             _captureWindow.Show();
             _captureScale = _captureWindow.RenderScaling;
 
-            // On Retina, Avalonia lays out at 1× inside a 1080p bitmap leaving content in the top-left quarter.
-            // Measure at logical size, then scale up to fill the full 1920×1080 canvas.
-            var view = new ProjectorView
-            {
-                DataContext = programFeed,
-                Width = Width / _captureScale,
-                Height = Height / _captureScale,
-            };
-
-            _captureRoot = new LayoutTransformControl
-            {
-                Width = Width,
-                Height = Height,
-                LayoutTransform = new ScaleTransform(_captureScale, _captureScale),
-                Child = view,
-            };
+            _captureRoot = NdiCaptureCanvas.Create(programFeed);
 
             _captureWindow.Content = new Panel
             {
@@ -133,14 +133,20 @@ public sealed class NdiOutputService : INdiOutputService
 
             _programFeed = programFeed;
             _paintGate = new NdiPaintGate();
+            _health = new NdiHealthStats();
+            _lastTickMs = -1;
+            _lastReportMs = _clock.Elapsed.TotalMilliseconds;
+            _receivers = -1;
+            _onProgram = false;
+            _keepsAlpha = null;
             _programFeed.PropertyChanged += OnProgramFeedChanged;
 
             _timer = new DispatcherTimer(TimeSpan.FromMilliseconds(1000.0 / FpsNumerator), DispatcherPriority.Render, CaptureTick);
             _timer.Start();
             _running = true;
 
-            Log.Information("NDI output started as '{Source}' ({W}×{H} @ {Fps}fps, scale {Scale:0.##}×)",
-                SourceName, Width, Height, FpsNumerator, _captureScale);
+            Log.Information("NDI output started as '{Source}' ({W}×{H} @ {Fps}fps, scale {Scale:0.##}×) on {Os}, {Version}",
+                SourceName, Width, Height, FpsNumerator, _captureScale, RuntimeInformation.OSDescription, NdiVersion());
         }
         catch (Exception ex)
         {
@@ -153,6 +159,8 @@ public sealed class NdiOutputService : INdiOutputService
 
     public void Stop()
     {
+        if (_running)
+            Log.Information("NDI output '{Source}' stopping after {Painted} painted frames", SourceName, _paintGate.PaintCount);
         _running = false;
         _timer?.Stop();
         _timer = null;
@@ -166,31 +174,100 @@ public sealed class NdiOutputService : INdiOutputService
         _captureBitmap?.Dispose();
         _captureBitmap = null;
         _captureBuffer = null;
+        _clipSender?.Dispose();
+        _clipSender = null;
+        _lastClipFrame = null;
         _videoFrame?.Dispose();
         _videoFrame = null;
-        _sender?.Dispose();
-        _sender = null;
+        lock (_audioLock)
+        {
+            _sender?.Dispose();
+            _sender = null;
+        }
         ReleaseNdi();
     }
 
     public void Dispose() => Stop();
 
-    private void OnProgramFeedChanged(object? sender, PropertyChangedEventArgs e) =>
+    private void OnProgramFeedChanged(object? sender, PropertyChangedEventArgs e)
+    {
         _paintGate.NoteChanged();
+        if (e.PropertyName == nameof(ProjectorViewModel.AnnouncementImage))
+            SendClipFrame();
+        if (_keepsAlpha == true)
+            _checkForEmptyFrame = true;
+    }
+
+    public void SendAudio(MediaAudioBlock block)
+    {
+        lock (_audioLock)
+        {
+            if (!_running || _sender is null) return;
+            var handle = GCHandle.Alloc(block.Samples, GCHandleType.Pinned);
+            try
+            {
+                var frame = new NDIlib.audio_frame_v2_t
+                {
+                    sample_rate = block.SampleRate,
+                    no_channels = block.Channels,
+                    no_samples = block.Frames,
+                    channel_stride_in_bytes = block.Stride * sizeof(float),
+                    timecode = NDIlib.send_timecode_synthesize,
+                    p_data = handle.AddrOfPinnedObject(),
+                };
+                _sender.Send(ref frame);
+                Interlocked.Add(ref _audioFrames, block.Frames);
+            }
+            catch (Exception ex)
+            {
+                Log.Warning(ex, "NDI clip sound failed");
+            }
+            finally
+            {
+                handle.Free();
+            }
+        }
+    }
+
+    /// <summary>True when a clip fills the screen and its frames go straight out, so the view needs no drawing.</summary>
+    private bool SendClipFrame()
+    {
+        if (_programFeed?.FullScreenClipFrame is not { } frame || _clipSender is null)
+        {
+            _lastClipFrame = null;
+            return false;
+        }
+
+        if (!ReferenceEquals(frame, _lastClipFrame))
+        {
+            _lastClipFrame = frame;
+            _clipSender.Submit(frame);
+        }
+        return true;
+    }
 
     private void CaptureTick(object? sender, EventArgs e)
     {
         if (!_running || _captureRoot is null || _captureBitmap is null || _captureBuffer is null || _videoFrame is null || _sender is null)
             return;
 
+        var nowMs = _clock.Elapsed.TotalMilliseconds;
+        WatchTickGap(nowMs);
+        WatchReceivers();
+        WatchAlpha();
+        if (nowMs - _lastReportMs >= HealthReportMs)
+            ReportHealth(nowMs);
+
+        if (SendClipFrame())
+            return;
+
         if (!_paintGate.ShouldPaint(NdiCaptureWindowChrome.SkipUnchanged, motionLive: false))
         {
-            if (_paintGate.SkipCount == 1 || _paintGate.SkipCount % 75 == 0)
-                Log.Information("NDI skip unchanged ({Painted} painted, {Skipped} skipped)",
-                    _paintGate.PaintCount, _paintGate.SkipCount);
+            _health.RecordSkip();
             return;
         }
 
+        var paintStartMs = _clock.Elapsed.TotalMilliseconds;
         try
         {
             _captureWindow?.UpdateLayout();
@@ -206,7 +283,11 @@ public sealed class NdiOutputService : INdiOutputService
                     _captureBuffer.Length,
                     stride);
 
-                NdiPixelConvert.ToStraightOpaqueBgra(_captureBuffer, Width, Height, stride, _captureIsRgba);
+                if (_checkForEmptyFrame)
+                    WarnIfTextIsMissing(_captureBuffer, stride);
+
+                NdiPixelConvert.ToStraightBgra(_captureBuffer, Width, Height, stride, _captureIsRgba,
+                    keepAlpha: _programFeed?.KeepsNdiAlpha == true);
 
                 CopyRows(_captureBuffer, stride, _videoFrame.BufferPtr, _videoFrame.Stride, Height);
             }
@@ -215,15 +296,99 @@ public sealed class NdiOutputService : INdiOutputService
                 handle.Free();
             }
 
-            _sender.Send(_videoFrame);
+            _clipSender!.SendInstead(_videoFrame);
             _paintGate.MarkPainted();
-            if (_paintGate.PaintCount <= NdiPaintGate.WarmupPaints || _paintGate.PaintCount % 15 == 0)
-                Log.Information("NDI painted frame {Painted} (skipped {Skipped})",
-                    _paintGate.PaintCount, _paintGate.SkipCount);
+            _health.RecordPaint(_clock.Elapsed.TotalMilliseconds - paintStartMs);
         }
         catch (Exception ex)
         {
             Log.Warning(ex, "NDI frame capture failed");
+        }
+    }
+
+    private void WatchTickGap(double nowMs)
+    {
+        if (_lastTickMs >= 0)
+        {
+            var gapMs = nowMs - _lastTickMs;
+            _health.RecordTickGap(gapMs);
+            if (NdiHealthStats.IsStall(gapMs))
+                Log.Warning("NDI capture held up {Gap:0} ms: the app's UI thread was busy (screens freeze for that long)", gapMs);
+        }
+        _lastTickMs = nowMs;
+    }
+
+    private void WatchReceivers()
+    {
+        var receivers = _sender!.Connections;
+        var onProgram = receivers > 0 && _sender.Tally.on_program;
+        if (receivers == _receivers && onProgram == _onProgram)
+            return;
+
+        if (_receivers < 0)
+            Log.Information("NDI receivers: {After}", receivers);
+        else if (receivers != _receivers)
+            Log.Information("NDI receivers {Before} → {After}", _receivers, receivers);
+        if (onProgram != _onProgram)
+            Log.Information(onProgram ? "NDI '{Source}' is on program in the receiver" : "NDI '{Source}' left program", SourceName);
+        _receivers = receivers;
+        _onProgram = onProgram;
+    }
+
+    private void WatchAlpha()
+    {
+        var keepsAlpha = _programFeed?.KeepsNdiAlpha == true;
+        if (keepsAlpha == _keepsAlpha)
+            return;
+
+        Log.Information(keepsAlpha
+            ? "NDI sending transparent background (alpha kept)"
+            : "NDI sending solid frames (alpha forced opaque)");
+        _keepsAlpha = keepsAlpha;
+        _checkForEmptyFrame = keepsAlpha;
+    }
+
+    /// <summary>A transparent frame with no pixels looks the same in OBS as no source at all, so say so in the log.</summary>
+    private void WarnIfTextIsMissing(byte[] pixels, int stride)
+    {
+        _checkForEmptyFrame = false;
+        if (_programFeed is not { ShowSlide: true, BodyRegion: { Visible: true, DisplayText.Length: > 0 } } feed)
+            return;
+
+        for (var y = 0; y < Height; y += 4)
+        {
+            for (var x = 0; x < Width; x += 4)
+            {
+                if (pixels[y * stride + x * 4 + 3] > 0) return;
+            }
+        }
+
+        Log.Warning("NDI frame is empty although the slide has {Chars} characters of text", feed.BodyRegion.DisplayText.Length);
+    }
+
+    private void ReportHealth(double nowMs)
+    {
+        var w = _health.TakeWindow();
+        _lastReportMs = nowMs;
+        Log.Information(
+            "NDI health: {Receivers} receiver(s), on program {OnProgram}, {Painted} painted / {Skipped} skipped, " +
+            "{Clip} clip frames, {Audio} sound samples, " +
+            "paint avg {Avg:0.0} ms max {Max:0.0} ms ({Slow} over budget), longest tick gap {Gap:0} ms, alpha {Alpha}",
+            Math.Max(_receivers, 0), _onProgram ? "yes" : "no", w.Painted, w.Skipped,
+            _clipSender?.TakeSentCount() ?? 0, Interlocked.Exchange(ref _audioFrames, 0),
+            w.AveragePaintMs, w.MaxPaintMs, w.SlowPaints, w.LongestTickGapMs, _keepsAlpha == true ? "kept" : "opaque");
+    }
+
+    private static string NdiVersion()
+    {
+        try
+        {
+            return Marshal.PtrToStringAnsi(NDIlib.version()) ?? "NDI version unknown";
+        }
+        catch (Exception ex)
+        {
+            Log.Debug(ex, "NDI version unavailable");
+            return "NDI version unknown";
         }
     }
 

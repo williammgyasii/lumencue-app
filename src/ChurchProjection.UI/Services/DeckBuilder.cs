@@ -15,13 +15,6 @@ namespace ChurchProjection.UI.Services;
 /// </summary>
 public static class DeckBuilder
 {
-    /// <summary>
-    /// Optional hard cap on characters per page (0 = off). When set, pages are split so no page
-    /// exceeds this length — used to keep text small enough for a downstream ProPresenter message
-    /// box (so long passages page instead of being clipped). Applies to every deck built.
-    /// </summary>
-    public static int MaxCharsPerSlide { get; set; }
-
     /// <summary>Builds a note deck using the note's chosen split mode.</summary>
     public static SlideDeck BuildNote(string title, string body, string footer, Theme theme, NoteSplitMode splitMode, int linesPerSlide = 0)
     {
@@ -71,7 +64,7 @@ public static class DeckBuilder
             theme.Bold ? FontWeight.Bold : FontWeight.Normal);
 
         // Paginate against the body region so a smaller/repositioned text box pages correctly.
-        var bodyRegion = theme.ResolvePaginationRegion(type);
+        var bodyRegion = theme.ResolvePaginationRegion();
 
         // Pagination must agree with how the text is actually rendered. When the body auto-fits, the
         // renderer can shrink text down to MinFontSize, so we paginate at that smallest size — this
@@ -85,9 +78,8 @@ public static class DeckBuilder
         // (otherwise pagination thinks more fits than really does and the text overflows/clips).
         var (maxWidth, maxHeight) = theme.UsablePaginationBox(bodyRegion);
         var separator = type == SlideType.Scripture ? " " : "\n\n";
-        var maxChars = MaxCharsPerSlide;
 
-        var pages = PackBlocks(blocks, separator, typeface, fitFontSize, maxWidth, maxHeight, lineHeight, maxChars);
+        var pages = PackBlocks(blocks, separator, typeface, fitFontSize, maxWidth, maxHeight, lineHeight);
 
         var slides = pages
             .Select(p => new Slide { Type = type, Title = title, Body = p, Footer = footer })
@@ -98,7 +90,7 @@ public static class DeckBuilder
 
     private static List<string> PackBlocks(
         IReadOnlyList<string> blocks, string separator, Typeface typeface,
-        double fontSize, double maxWidth, double maxHeight, double lineHeight, int maxChars)
+        double fontSize, double maxWidth, double maxHeight, double lineHeight)
     {
         var pages = new List<string>();
         var current = "";
@@ -106,7 +98,7 @@ public static class DeckBuilder
         foreach (var block in blocks)
         {
             var candidate = current.Length == 0 ? block : current + separator + block;
-            if (Fits(candidate, typeface, fontSize, maxWidth, maxHeight, lineHeight, maxChars))
+            if (Fits(candidate, typeface, fontSize, maxWidth, maxHeight, lineHeight))
             {
                 current = candidate;
                 continue;
@@ -119,14 +111,14 @@ public static class DeckBuilder
                 current = "";
             }
 
-            if (Fits(block, typeface, fontSize, maxWidth, maxHeight, lineHeight, maxChars))
+            if (Fits(block, typeface, fontSize, maxWidth, maxHeight, lineHeight))
             {
                 current = block;
             }
             else
             {
-                // A single block is taller than one page (or over the char cap): split by words.
-                foreach (var piece in WrapOversizedBlock(block, typeface, fontSize, maxWidth, maxHeight, lineHeight, maxChars))
+                // A single block is taller than one page: split by words.
+                foreach (var piece in WrapOversizedBlock(block, typeface, fontSize, maxWidth, maxHeight, lineHeight))
                     pages.Add(piece);
             }
         }
@@ -138,7 +130,7 @@ public static class DeckBuilder
     }
 
     private static IEnumerable<string> WrapOversizedBlock(
-        string block, Typeface typeface, double fontSize, double maxWidth, double maxHeight, double lineHeight, int maxChars)
+        string block, Typeface typeface, double fontSize, double maxWidth, double maxHeight, double lineHeight)
     {
         var words = block.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var current = "";
@@ -146,7 +138,7 @@ public static class DeckBuilder
         foreach (var word in words)
         {
             var candidate = current.Length == 0 ? word : current + " " + word;
-            if (Fits(candidate, typeface, fontSize, maxWidth, maxHeight, lineHeight, maxChars))
+            if (Fits(candidate, typeface, fontSize, maxWidth, maxHeight, lineHeight))
             {
                 current = candidate;
             }
@@ -162,12 +154,8 @@ public static class DeckBuilder
             yield return current;
     }
 
-    private static bool Fits(string text, Typeface typeface, double fontSize, double maxWidth, double maxHeight, double lineHeight, int maxChars)
+    private static bool Fits(string text, Typeface typeface, double fontSize, double maxWidth, double maxHeight, double lineHeight)
     {
-        // Hard character cap (when enabled) keeps pages small enough for a downstream message box.
-        if (maxChars > 0 && text.Length > maxChars)
-            return false;
-
         if (!ThemeTextBox.Fits(text, maxWidth, maxHeight, fontSize, lineHeight / fontSize))
             return false;
 

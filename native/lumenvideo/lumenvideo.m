@@ -2,8 +2,172 @@
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
 #import <Foundation/Foundation.h>
+#import <MediaToolbox/MediaToolbox.h>
 #import <math.h>
+#import <stdatomic.h>
 #import "lumenvideo.h"
+
+/* The clip's sound, copied out of the player on its realtime audio thread and read by one other
+   thread. One writer, one reader, no locks: the audio thread must never wait. */
+#define LC_AUDIO_FRAMES (1 << 19)
+#define LC_AUDIO_BLOCKS 1024
+#define LC_AUDIO_CHANNELS 8
+
+typedef struct {
+    Float64 start;      /* clip time of the first frame, in seconds */
+    uint64_t first;     /* where it sits in the sample ring */
+    int32_t frames;
+    int32_t channels;
+    int32_t rate;
+    uint64_t run;       /* goes up each time the player starts over: a seek, or resume after pause */
+} LCAudioBlock;
+
+typedef struct {
+    atomic_int refs;
+    float *samples;     /* interleaved, LC_AUDIO_CHANNELS per frame */
+    LCAudioBlock blocks[LC_AUDIO_BLOCKS];
+    _Atomic uint64_t written;
+    _Atomic uint64_t read;
+    _Atomic uint64_t framesFreed;
+    _Atomic uint64_t run;
+    uint64_t framesWritten; /* writer only */
+    Float64 expected;       /* writer only: where the next block starts if nothing jumped */
+    int32_t taken;          /* reader only: frames already read from the current block */
+    int32_t channels;       /* writer only, set by prepare */
+    int32_t rate;
+    BOOL interleaved;
+    BOOL usable;
+} LCAudioRing;
+
+static LCAudioRing *AudioRingCreate(void)
+{
+    LCAudioRing *ring = calloc(1, sizeof(LCAudioRing));
+    if (!ring) return NULL;
+    ring->samples = calloc((size_t)LC_AUDIO_FRAMES * LC_AUDIO_CHANNELS, sizeof(float));
+    if (!ring->samples)
+    {
+        free(ring);
+        return NULL;
+    }
+    atomic_init(&ring->refs, 1);
+    return ring;
+}
+
+static void AudioRingRelease(LCAudioRing *ring)
+{
+    if (ring && atomic_fetch_sub(&ring->refs, 1) == 1)
+    {
+        free(ring->samples);
+        free(ring);
+    }
+}
+
+static void TapInit(MTAudioProcessingTapRef tap, void *clientInfo, void **storageOut)
+{
+    (void)tap;
+    *storageOut = clientInfo;
+}
+
+static void TapFinalize(MTAudioProcessingTapRef tap)
+{
+    AudioRingRelease(MTAudioProcessingTapGetStorage(tap));
+}
+
+static void TapPrepare(MTAudioProcessingTapRef tap, CMItemCount maxFrames,
+                       const AudioStreamBasicDescription *format)
+{
+    (void)maxFrames;
+    LCAudioRing *ring = MTAudioProcessingTapGetStorage(tap);
+    ring->channels = (int32_t)format->mChannelsPerFrame;
+    ring->rate = (int32_t)lround(format->mSampleRate);
+    ring->interleaved = (format->mFormatFlags & kAudioFormatFlagIsNonInterleaved) == 0;
+    ring->usable = format->mFormatID == kAudioFormatLinearPCM
+        && (format->mFormatFlags & kAudioFormatFlagIsFloat) != 0
+        && format->mBitsPerChannel == 32
+        && ring->channels > 0 && ring->rate > 0;
+}
+
+static void TapProcess(MTAudioProcessingTapRef tap, CMItemCount numberFrames,
+                       MTAudioProcessingTapFlags flags, AudioBufferList *buffers,
+                       CMItemCount *framesOut, MTAudioProcessingTapFlags *flagsOut)
+{
+    (void)flags;
+    CMTimeRange range = kCMTimeRangeInvalid;
+    if (MTAudioProcessingTapGetSourceAudio(tap, numberFrames, buffers, flagsOut, &range, framesOut) != noErr)
+        return;
+
+    LCAudioRing *ring = MTAudioProcessingTapGetStorage(tap);
+    int32_t frames = (int32_t)*framesOut;
+    if (!ring->usable || frames <= 0 || !CMTIME_IS_NUMERIC(range.start))
+        return;
+
+    uint64_t written = atomic_load_explicit(&ring->written, memory_order_relaxed);
+    if (written - atomic_load_explicit(&ring->read, memory_order_acquire) >= LC_AUDIO_BLOCKS)
+        return;
+    uint64_t freed = atomic_load_explicit(&ring->framesFreed, memory_order_acquire);
+    if (ring->framesWritten + (uint64_t)frames - freed > LC_AUDIO_FRAMES)
+        return;
+
+    int32_t channels = MIN(ring->channels, LC_AUDIO_CHANNELS);
+    for (int32_t c = 0; c < channels; c++)
+    {
+        UInt32 b = ring->interleaved ? 0 : (UInt32)c;
+        if (b >= buffers->mNumberBuffers || !buffers->mBuffers[b].mData) return;
+        const float *src = (const float *)buffers->mBuffers[b].mData + (ring->interleaved ? c : 0);
+        int32_t step = ring->interleaved ? ring->channels : 1;
+        for (int32_t i = 0; i < frames; i++)
+        {
+            size_t at = (size_t)((ring->framesWritten + (uint64_t)i) & (LC_AUDIO_FRAMES - 1));
+            ring->samples[at * LC_AUDIO_CHANNELS + (size_t)c] = src[(size_t)i * (size_t)step];
+        }
+    }
+
+    Float64 start = CMTimeGetSeconds(range.start);
+    uint64_t run = atomic_load_explicit(&ring->run, memory_order_relaxed);
+    if (fabs(start - ring->expected) > 0.02)
+        atomic_store_explicit(&ring->run, ++run, memory_order_release);
+    ring->expected = start + (Float64)frames / ring->rate;
+
+    ring->blocks[written % LC_AUDIO_BLOCKS] = (LCAudioBlock){
+        .start = start,
+        .run = run,
+        .first = ring->framesWritten,
+        .frames = frames,
+        .channels = channels,
+        .rate = ring->rate,
+    };
+    ring->framesWritten += (uint64_t)frames;
+    atomic_store_explicit(&ring->written, written + 1, memory_order_release);
+}
+
+static AVAudioMix *AudioMixTapping(AVAssetTrack *track, LCAudioRing *ring)
+{
+    MTAudioProcessingTapCallbacks callbacks = {
+        .version = kMTAudioProcessingTapCallbacksVersion_0,
+        .clientInfo = ring,
+        .init = TapInit,
+        .finalize = TapFinalize,
+        .prepare = TapPrepare,
+        .unprepare = NULL,
+        .process = TapProcess,
+    };
+    MTAudioProcessingTapRef tap = NULL;
+    atomic_fetch_add(&ring->refs, 1);
+    if (MTAudioProcessingTapCreate(kCFAllocatorDefault, &callbacks,
+                                   kMTAudioProcessingTapCreationFlag_PreEffects, &tap) != noErr || !tap)
+    {
+        AudioRingRelease(ring);
+        return nil;
+    }
+
+    AVMutableAudioMixInputParameters *input =
+        [AVMutableAudioMixInputParameters audioMixInputParametersWithTrack:track];
+    input.audioTapProcessor = tap;
+    CFRelease(tap);
+    AVMutableAudioMix *mix = [AVMutableAudioMix audioMix];
+    mix.inputParameters = @[input];
+    return mix;
+}
 
 @interface LCVideoPlayer : NSObject <AVPlayerItemOutputPullDelegate>
 @property (nonatomic, strong) AVPlayer *player;
@@ -18,6 +182,7 @@
 @property (nonatomic) int32_t volumePercent;
 @property (nonatomic) Float64 durationSeconds;
 @property (nonatomic, strong) id endObserver;
+@property (nonatomic) LCAudioRing *audioRing;
 @end
 
 static void ApplyAudio(LCVideoPlayer *ctx);
@@ -151,6 +316,11 @@ lc_video_handle lc_video_open(const char *path, int32_t loop, int32_t audio,
         AVPlayerItem *item = [AVPlayerItem playerItemWithAsset:asset];
         [item addOutput:output];
 
+        LCAudioRing *ring = NULL;
+        AVAssetTrack *sound = audio != 0 ? [asset tracksWithMediaType:AVMediaTypeAudio].firstObject : nil;
+        if (sound && (ring = AudioRingCreate()))
+            item.audioMix = AudioMixTapping(sound, ring);
+
         AVPlayer *player = [AVPlayer playerWithPlayerItem:item];
         player.actionAtItemEnd = AVPlayerActionAtItemEndNone;
         player.allowsExternalPlayback = NO;
@@ -158,6 +328,7 @@ lc_video_handle lc_video_open(const char *path, int32_t loop, int32_t audio,
         LCVideoPlayer *ctx = [LCVideoPlayer new];
         ctx.player = player;
         ctx.output = output;
+        ctx.audioRing = ring;
         ctx.width = width;
         ctx.height = height;
         ctx.stride = width * 4;
@@ -231,6 +402,7 @@ int32_t lc_video_copy_frame(lc_video_handle handle, uint8_t *dest,
         time = ctx.player.currentItem.currentTime;
     if (CMTIME_IS_INVALID(time)) return 0;
 
+    if (![ctx.output hasNewPixelBufferForItemTime:time]) return 0;
     CVPixelBufferRef buffer = [ctx.output copyPixelBufferForItemTime:time itemTimeForDisplay:NULL];
     if (!buffer) return 0;
 
@@ -340,6 +512,62 @@ void lc_video_set_paused(lc_video_handle handle, int32_t paused)
         [ctx.player play];
 }
 
+/* Picture reaches NDI about one frame after the clip clock, so sound waits the same. */
+#define LC_AUDIO_DELAY 0.03
+/* Sound this late is no use to anyone. */
+#define LC_AUDIO_STALE 0.5
+
+int32_t lc_video_read_audio(lc_video_handle handle, float *dest, int32_t max_frames,
+                            int32_t max_channels, int32_t *channels, int32_t *sample_rate)
+{
+    LCVideoPlayer *ctx = PlayerFrom(handle);
+    if (!ctx || !ctx.audioRing || !dest || max_frames <= 0 || max_channels <= 0) return 0;
+
+    LCAudioRing *ring = ctx.audioRing;
+    Float64 now = CMTimeGetSeconds(ctx.player.currentTime) - LC_AUDIO_DELAY;
+    if (isnan(now)) return 0;
+
+    for (;;)
+    {
+        uint64_t read = atomic_load_explicit(&ring->read, memory_order_relaxed);
+        if (read == atomic_load_explicit(&ring->written, memory_order_acquire)) return 0;
+
+        LCAudioBlock block = ring->blocks[read % LC_AUDIO_BLOCKS];
+        Float64 start = block.start + (Float64)ring->taken / block.rate;
+        int32_t left = block.frames - ring->taken;
+        BOOL stale = start < now - LC_AUDIO_STALE
+            || block.run != atomic_load_explicit(&ring->run, memory_order_acquire);
+        int32_t count = left;
+        if (!stale)
+        {
+            int32_t due = (int32_t)((now - start) * block.rate);
+            count = MIN(MIN(left, due), max_frames);
+            if (count <= 0 || (count < left && count < block.rate / 100)) return 0;
+
+            int32_t used = MIN(block.channels, max_channels);
+            float gain = ctx.volumePercent / 100.0f;
+            for (int32_t c = 0; c < used; c++)
+                for (int32_t i = 0; i < count; i++)
+                {
+                    size_t at = (size_t)((block.first + (uint64_t)(ring->taken + i)) & (LC_AUDIO_FRAMES - 1));
+                    dest[(size_t)c * (size_t)max_frames + (size_t)i] =
+                        ring->samples[at * LC_AUDIO_CHANNELS + (size_t)c] * gain;
+                }
+            if (channels) *channels = used;
+            if (sample_rate) *sample_rate = block.rate;
+        }
+
+        ring->taken += count;
+        if (ring->taken >= block.frames)
+        {
+            ring->taken = 0;
+            atomic_store_explicit(&ring->framesFreed, block.first + (uint64_t)block.frames, memory_order_release);
+            atomic_store_explicit(&ring->read, read + 1, memory_order_release);
+        }
+        if (!stale) return count;
+    }
+}
+
 void lc_video_close(lc_video_handle handle)
 {
     if (!handle) return;
@@ -357,7 +585,10 @@ void lc_video_close(lc_video_handle handle)
         if (ctx.output)
             [ctx.player.currentItem removeOutput:ctx.output];
         ctx.output = nil;
+        ctx.player.currentItem.audioMix = nil;
         ctx.player = nil;
+        AudioRingRelease(ctx.audioRing);
+        ctx.audioRing = NULL;
         ctx.running = NO;
     }
 }

@@ -1,7 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:ChurchProjection.UI.ViewModels"
-        xmlns:op="using:ChurchProjection.UI.ViewModels.Operator"
         xmlns:cs="using:ChurchProjection.Core.Services"
         xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
         x:Class="ChurchProjection.UI.Views.SettingsWindow"
@@ -184,12 +183,6 @@
             </ListBoxItem>
             <ListBoxItem>
               <StackPanel Orientation="Horizontal" Spacing="10">
-                <icons:MaterialIcon Kind="Cast" Width="18" Height="18" />
-                <TextBlock Text="ProPresenter" VerticalAlignment="Center" />
-              </StackPanel>
-            </ListBoxItem>
-            <ListBoxItem>
-              <StackPanel Orientation="Horizontal" Spacing="10">
                 <icons:MaterialIcon Kind="InformationOutline" Width="18" Height="18" />
                 <TextBlock Text="About" VerticalAlignment="Center" />
               </StackPanel>
@@ -319,85 +312,6 @@
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-            </StackPanel>
-          </ScrollViewer>
-        </TabItem>
-
-        <TabItem>
-          <ScrollViewer Classes="page" Padding="20,24"
-                        DataContext="{Binding ProPresenter}" x:DataType="op:ProPresenterViewModel">
-            <StackPanel Width="{x:Static cs:SettingsFormChrome.ContentWidth}"
-                        MaxWidth="{x:Static cs:SettingsFormChrome.ContentWidth}"
-                        HorizontalAlignment="Left">
-              <TextBlock Classes="h1" Text="ProPresenter" FontSize="22" Foreground="#ECEEF2" Margin="0,0,0,6" />
-              <TextBlock Classes="rowHint" Margin="0,0,0,14"
-                         Text="Connection and message mapping. Turn the ProPresenter output on/off on the Screens page." />
-
-              <Border Classes="card">
-                <Grid ColumnDefinitions="2*,*" ColumnSpacing="12">
-                  <StackPanel Grid.Column="0" Spacing="6">
-                    <TextBlock Classes="label" Text="Host / IP" />
-                    <TextBox Text="{Binding Host}" Watermark="localhost" />
-                  </StackPanel>
-                  <StackPanel Grid.Column="1" Spacing="6">
-                    <TextBlock Classes="label" Text="Port" />
-                    <TextBox Text="{Binding Port}" Watermark="1025" />
-                  </StackPanel>
-                </Grid>
-              </Border>
-
-              <StackPanel Spacing="8" Margin="0,4,0,12">
-                <Button Content="Test &amp; Load Messages"
-                        Command="{Binding TestConnectionCommand}"
-                        IsEnabled="{Binding !IsBusy}"
-                        HorizontalAlignment="Left"
-                        Background="#262446" Foreground="#C7C0FF" FontWeight="SemiBold"
-                        Padding="14,8" CornerRadius="6" FontSize="13" />
-                <TextBlock Text="{Binding StatusText}" Foreground="#959DAB" FontSize="12" TextWrapping="Wrap" />
-              </StackPanel>
-
-              <Border Classes="card">
-                <StackPanel Spacing="6">
-                  <TextBlock Classes="label" Text="Message" />
-                  <ComboBox ItemsSource="{Binding Messages}" SelectedItem="{Binding SelectedMessage}"
-                            PlaceholderText="Connect, then pick a ProPresenter Message">
-                    <ComboBox.ItemTemplate>
-                      <DataTemplate x:DataType="cs:ProMessage">
-                        <TextBlock Text="{Binding Name}" />
-                      </DataTemplate>
-                    </ComboBox.ItemTemplate>
-                  </ComboBox>
-                </StackPanel>
-              </Border>
-
-              <Border Classes="card">
-                <StackPanel Spacing="12">
-                  <StackPanel Spacing="6">
-                    <TextBlock Classes="label" Text="Verse / body token" />
-                    <ComboBox ItemsSource="{Binding AvailableTokens}" SelectedItem="{Binding SelectedTextToken}"
-                              PlaceholderText="Token for text" />
-                  </StackPanel>
-                  <StackPanel Spacing="6">
-                    <TextBlock Classes="label" Text="Reference token (optional)" />
-                    <ComboBox ItemsSource="{Binding AvailableTokens}" SelectedItem="{Binding SelectedReferenceToken}"
-                              PlaceholderText="Token for reference" />
-                  </StackPanel>
-                </StackPanel>
-              </Border>
-
-              <Border Classes="card">
-                <StackPanel Spacing="6">
-                  <TextBlock Classes="label" Text="Max characters per slide on LED (0 = off)" />
-                  <TextBox Text="{Binding MaxCharsPerSlide}" Watermark="0" Width="120" HorizontalAlignment="Left" />
-                  <TextBlock Classes="rowHint"
-                             Text="Splits long passages into smaller pages you arrow through. ~250 is a good start." />
-                </StackPanel>
-              </Border>
-
-              <Border Classes="card">
-                <TextBlock Classes="rowHint"
-                           Text="In ProPresenter: enable the network, create a Message with text token(s), style it for the LED, then Test &amp; Load here." />
-              </Border>
             </StackPanel>
           </ScrollViewer>
         </TabItem>

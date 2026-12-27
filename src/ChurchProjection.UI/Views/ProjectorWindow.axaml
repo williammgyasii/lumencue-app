@@ -6,7 +6,7 @@
         x:DataType="vm:ProjectorViewModel"
         Title="Projector Output"
         Icon="/Assets/app-icon.png"
-        Background="{Binding BackgroundBrush}"
+        Background="{Binding ScreenBrush}"
         WindowState="Normal"
         SystemDecorations="None"
         ShowInTaskbar="False">

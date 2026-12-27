@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Reactive.Disposables;
 using System.Reactive.Linq;
 using System.Reactive.Subjects;
 using System.Text.Json;
@@ -19,8 +20,8 @@ namespace ChurchProjection.UI.Services;
 /// <summary>
 /// Default <see cref="IAnnouncementService"/>. Persists the library + chosen audio device to settings,
 /// loads still graphics directly and drives video clips through <see cref="VideoFramePlayerFactory"/>.
-/// Announcements are tracked PER CHANNEL: each channel owns its own slot (current item, player or image,
-/// and frame stream), so several channels can run different announcements simultaneously. Live selections
+/// Each channel has a slot pointing at the clip it shows, so channels can run different announcements at
+/// once, while the same announcement on several channels is one playback they share. Live selections
 /// are intentionally NOT restored on startup, so launching the app never blasts audio unexpectedly.
 /// </summary>
 public sealed class AnnouncementService : IAnnouncementService, IDisposable
@@ -39,11 +40,17 @@ public sealed class AnnouncementService : IAnnouncementService, IDisposable
     private readonly Subject<(string, AnnouncementMedia?)> _liveChanged = new();
     private readonly ConcurrentDictionary<string, ChannelSlot> _slots = new();
 
+    private readonly Dictionary<string, Action<MediaAudioBlock>> _audioListeners = [];
+
+    private readonly Func<VideoPlayRequest, Action<Bitmap>, IVideoFramePlayer> _startVideo;
+
     private string _audioDeviceId = string.Empty;
 
-    public AnnouncementService(SettingsRepository settings)
+    public AnnouncementService(SettingsRepository settings,
+        Func<VideoPlayRequest, Action<Bitmap>, IVideoFramePlayer>? startVideo = null)
     {
         _settings = settings;
+        _startVideo = startVideo ?? VideoFramePlayerFactory.Start;
         _itemsChanged = new BehaviorSubject<IReadOnlyList<AnnouncementMedia>>(Snapshot());
         _collectionsChanged = new BehaviorSubject<IReadOnlyList<MediaCollection>>(CollectionsSnapshot());
         AudioDevices = VideoFramePlayerFactory.EnumerateAudioDevices();
@@ -176,7 +183,7 @@ public sealed class AnnouncementService : IAnnouncementService, IDisposable
 
         // Clear it from any channel where it is currently live.
         foreach (var kv in _slots.ToArray())
-            if (kv.Value.Current?.Id == item.Id)
+            if (kv.Value.Clip?.Item.Id == item.Id)
                 Select(kv.Key, null);
 
         _itemsChanged.OnNext(Snapshot());
@@ -184,7 +191,7 @@ public sealed class AnnouncementService : IAnnouncementService, IDisposable
     }
 
     public AnnouncementMedia? GetLive(string target) =>
-        _slots.TryGetValue(Key(target), out var slot) ? slot.Current : null;
+        _slots.TryGetValue(Key(target), out var slot) ? slot.Clip?.Item : null;
 
     public IObservable<Bitmap?> FrameFor(string screenKey)
     {
@@ -200,93 +207,150 @@ public sealed class AnnouncementService : IAnnouncementService, IDisposable
             .DistinctUntilChanged();
     }
 
+    public IDisposable ListenAudio(string screenKey, Action<MediaAudioBlock> listener)
+    {
+        _audioListeners[Key(screenKey)] = listener;
+        RouteAudio();
+        return Disposable.Create(() =>
+        {
+            _audioListeners.Remove(Key(screenKey));
+            RouteAudio();
+        });
+    }
+
+    /// <summary>Points each clip's sound at the listening screens that are showing that clip.</summary>
+    private void RouteAudio()
+    {
+        foreach (var clip in LiveClips())
+        {
+            Action<MediaAudioBlock>? heardBy = null;
+            foreach (var (screen, listener) in _audioListeners)
+                if (GetSlot(MediaAudioRoute.SourceFor(screen, s => GetLive(s) is not null)).Clip == clip)
+                    heardBy += listener;
+            clip.Player?.SetAudioListener(heardBy);
+        }
+    }
+
     public void Select(string target, AnnouncementMedia? item)
     {
         var id = Key(target);
+        if (item is null) Leave(id);
+        else Show(id, item);
+        RouteAudio();
+    }
+
+    /// <summary>
+    /// Puts the item on a target. If it is already playing on another one the target joins that playback, so
+    /// there is one picture and one sound; if it is already here, or has finished, it starts over.
+    /// </summary>
+    private void Show(string id, AnnouncementMedia item)
+    {
         var slot = GetSlot(id);
+        var clip = LiveClips().FirstOrDefault(c => c.Item.Id == item.Id);
+        var startOver = clip is null || clip == slot.Clip || clip.HasFinished;
+        clip ??= new LiveClip(item);
 
-        slot.Player?.Dispose();
-        slot.Player = null;
-        slot.Image?.Dispose();
-        slot.Image = null;
-        slot.Current = item;
-
+        if (slot.Clip != clip) Detach(slot);
+        slot.Clip = clip;
+        clip.Slots.Add(slot);
         _liveChanged.OnNext((id, item));
 
-        if (item is null)
+        if (startOver) Start(clip, slot.Volume);
+        else slot.Frame.OnNext(clip.Frame);
+        slot.Volume = clip.Volume;
+
+        // All screens covers every screen, so a single-screen copy of the same clip has nothing left to add.
+        if (id != MediaTarget.AllScreens) return;
+        foreach (var (key, other) in _slots)
+            if (other != slot && other.Clip == clip)
+                Leave(key);
+    }
+
+    private void Leave(string id)
+    {
+        var slot = GetSlot(id);
+        Detach(slot);
+        _liveChanged.OnNext((id, null));
+        slot.Frame.OnNext(null);
+    }
+
+    /// <summary>Takes a slot off its clip; the last one to go stops the clip.</summary>
+    private static void Detach(ChannelSlot slot)
+    {
+        if (slot.Clip is not { } clip) return;
+        slot.Clip = null;
+        clip.Slots.Remove(slot);
+        if (clip.Slots.Count == 0) clip.Stop();
+    }
+
+    private void Start(LiveClip clip, int volume)
+    {
+        clip.Stop();
+        clip.Volume = volume;
+
+        if (!File.Exists(clip.Item.Path))
         {
-            slot.Frame.OnNext(null);
+            Log.Warning("Announcement file missing: {Path}", clip.Item.Path);
+            clip.Paint(null);
             return;
         }
 
-        if (!File.Exists(item.Path))
+        if (clip.Item.Kind == AnnouncementMediaKind.Video)
         {
-            Log.Warning("Announcement file missing: {Path}", item.Path);
-            slot.Frame.OnNext(null);
-            return;
-        }
-
-        if (item.Kind == AnnouncementMediaKind.Video)
-        {
-            var request = AnnouncementPlayback.RequestFor(item, _audioDeviceId);
-            if (request is null)
+            var request = AnnouncementPlayback.RequestFor(clip.Item, _audioDeviceId, shareAudio: _audioListeners.Count > 0);
+            var player = request is null ? null : _startVideo(request, clip.Paint);
+            if (player is { IsRunning: true })
             {
-                slot.Frame.OnNext(null);
-                return;
-            }
-
-            slot.Player = VideoFramePlayerFactory.Start(
-                request,
-                bmp => slot.Frame.OnNext(bmp));
-            if (slot.Player.IsRunning)
-            {
-                slot.Player.Volume = slot.Volume;
+                player.Volume = volume;
+                clip.Player = player;
             }
             else
             {
-                slot.Player.Dispose();
-                slot.Player = null;
-                slot.Frame.OnNext(null);
+                player?.Dispose();
+                clip.Paint(null);
             }
         }
         else
         {
             try
             {
-                slot.Image = new Bitmap(item.Path);
-                slot.Frame.OnNext(slot.Image);
+                clip.Image = new Bitmap(clip.Item.Path);
+                clip.Paint(clip.Image);
             }
             catch (Exception ex)
             {
-                Log.Warning(ex, "Failed to load announcement image {Path}", item.Path);
-                slot.Frame.OnNext(null);
+                Log.Warning(ex, "Failed to load announcement image {Path}", clip.Item.Path);
+                clip.Paint(null);
             }
         }
     }
 
+    private List<LiveClip> LiveClips() =>
+        _slots.Values.Select(s => s.Clip).OfType<LiveClip>().Distinct().ToList();
+
     public void SetAudioDevice(string deviceId)
     {
         _audioDeviceId = deviceId ?? string.Empty;
-        foreach (var slot in _slots.Values)
-            slot.Player?.SetAudioDevice(_audioDeviceId);
+        foreach (var clip in LiveClips())
+            clip.Player?.SetAudioDevice(_audioDeviceId);
         _ = _settings.SetAsync(AudioDeviceKey, _audioDeviceId);
     }
 
     public void SetPaused(string target, bool paused)
     {
         if (_slots.TryGetValue(Key(target), out var slot))
-            slot.Player?.SetPaused(paused);
+            slot.Clip?.Player?.SetPaused(paused);
     }
 
     public void Seek(string target, double fraction)
     {
-        if (_slots.TryGetValue(Key(target), out var slot) && slot.Player is { } p)
+        if (_slots.TryGetValue(Key(target), out var slot) && slot.Clip?.Player is { } p)
             p.Position = (float)Math.Clamp(fraction, 0, 1);
     }
 
     public void SkipSeconds(string target, double seconds)
     {
-        if (_slots.TryGetValue(Key(target), out var slot) && slot.Player is { LengthMs: > 0 } p)
+        if (_slots.TryGetValue(Key(target), out var slot) && slot.Clip?.Player is { LengthMs: > 0 } p)
         {
             var to = p.TimeMs + (long)(seconds * 1000);
             p.Position = (float)Math.Clamp((double)to / p.LengthMs, 0, 1);
@@ -297,14 +361,18 @@ public sealed class AnnouncementService : IAnnouncementService, IDisposable
     {
         var slot = GetSlot(Key(target));
         slot.Volume = Math.Clamp(volume, 0, 100);
-        if (slot.Player is { } p) p.Volume = slot.Volume;
+        if (slot.Clip is not { } clip) return;
+
+        clip.Volume = slot.Volume;
+        foreach (var sharing in clip.Slots) sharing.Volume = slot.Volume;
+        if (clip.Player is { } p) p.Volume = slot.Volume;
     }
 
     public PlaybackStatus? ReadPlayback(string target)
     {
-        if (!_slots.TryGetValue(Key(target), out var slot) || slot.Current is null) return null;
+        if (!_slots.TryGetValue(Key(target), out var slot) || slot.Clip is not { } clip) return null;
 
-        if (slot.Player is { } p)
+        if (clip.Player is { } p)
             return new PlaybackStatus(true, p.IsPaused, p.Position, p.TimeMs, p.LengthMs, p.Volume);
 
         // A still image is live: no transport, but report it so the UI can show a Stop control.
@@ -346,20 +414,46 @@ public sealed class AnnouncementService : IAnnouncementService, IDisposable
 
     public void Dispose()
     {
-        foreach (var slot in _slots.Values)
-        {
-            slot.Player?.Dispose();
-            slot.Image?.Dispose();
-        }
+        foreach (var clip in LiveClips())
+            clip.Stop();
     }
 
-    /// <summary>Per-channel playback state: what's live, the active player/image, and its frame stream.</summary>
+    /// <summary>Per-channel state: the clip it shows (maybe shared with other channels) and its frame stream.</summary>
     private sealed class ChannelSlot
     {
         public BehaviorSubject<Bitmap?> Frame { get; } = new(null);
+        public LiveClip? Clip { get; set; }
+        public int Volume { get; set; } = 100;
+    }
+
+    /// <summary>One playback, painted on every channel that shows it.</summary>
+    private sealed class LiveClip(AnnouncementMedia item)
+    {
+        private const int EndSlackMs = 250;
+
+        public AnnouncementMedia Item { get; } = item;
+        public HashSet<ChannelSlot> Slots { get; } = [];
         public IVideoFramePlayer? Player { get; set; }
         public Bitmap? Image { get; set; }
-        public AnnouncementMedia? Current { get; set; }
+        public Bitmap? Frame { get; private set; }
         public int Volume { get; set; } = 100;
+
+        /// <summary>At (or within a moment of) the end. A negative time is LibVLC having no position to give.</summary>
+        public bool HasFinished =>
+            Player is { LengthMs: > 0 } p && (p.TimeMs < 0 || p.TimeMs >= p.LengthMs - EndSlackMs);
+
+        public void Paint(Bitmap? frame)
+        {
+            Frame = frame;
+            foreach (var slot in Slots) slot.Frame.OnNext(frame);
+        }
+
+        public void Stop()
+        {
+            Player?.Dispose();
+            Player = null;
+            SafeBitmapDisposal.Retire(Image);
+            Image = null;
+        }
     }
 }

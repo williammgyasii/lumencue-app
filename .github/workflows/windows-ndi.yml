@@ -1,13 +1,14 @@
 name: windows-ndi
 
 # GitHub-hosted Windows VM. Catches the 0.7.31 "resolver already set" crash
-# without needing a local Parallels box.
+# without needing a local Parallels box, and proves the app opens on Windows.
 on:
   workflow_dispatch:
   push:
     paths:
       - "src/ChurchProjection.Core/Services/NdiRuntimeLocator.cs"
       - "src/ChurchProjection.UI/Services/NdiOutputService.cs"
+      - "src/ChurchProjection.App/**"
       - "tests/ChurchProjection.Parsing.Tests/Ndi*.cs"
       - ".github/workflows/windows-ndi.yml"
 
@@ -26,3 +27,23 @@ jobs:
           dotnet test tests/ChurchProjection.Parsing.Tests/ChurchProjection.Parsing.Tests.csproj
           --filter "FullyQualifiedName~Ndi"
           --nologo -m:1
+
+      # The desks run Windows and the app is built on a Mac, so make sure it really opens here.
+      - name: App opens
+        shell: pwsh
+        run: |
+          dotnet publish src/ChurchProjection.App/ChurchProjection.App.csproj -c Release -r win-x64 --self-contained true -o out --nologo
+          if ($LASTEXITCODE -ne 0) { throw "publish failed" }
+          $app = Start-Process out/ChurchProjection.App.exe -PassThru
+          $log = $null
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep 2
+            $log = Get-ChildItem $env:APPDATA, $env:LOCALAPPDATA -Recurse -Filter "church-projection-*.log" -ErrorAction SilentlyContinue | Select-Object -First 1
+            if ($app.HasExited) { break }
+            if ($log -and (Select-String -Path $log.FullName -Pattern "All windows launched" -Quiet)) { break }
+          }
+          Start-Sleep 15
+          if ($log) { Get-Content $log.FullName }
+          if ($app.HasExited) { throw "the app closed itself (exit code $($app.ExitCode))" }
+          if (-not $log -or -not (Select-String -Path $log.FullName -Pattern "All windows launched" -Quiet)) { throw "the app never finished opening" }
+          Stop-Process $app

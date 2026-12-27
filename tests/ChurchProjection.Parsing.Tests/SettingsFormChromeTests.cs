@@ -53,13 +53,13 @@ public class SettingsFormChromeTests
     [Fact]
     public void Sidebar_items_have_an_icon_and_a_label()
     {
-        Assert.Equal(5, SettingsFormChrome.NavItems.Count);
+        Assert.Equal(4, SettingsFormChrome.NavItems.Count);
         Assert.All(SettingsFormChrome.NavItems, item =>
         {
             Assert.False(string.IsNullOrWhiteSpace(item.Label));
             Assert.False(string.IsNullOrWhiteSpace(item.IconKind));
         });
-        Assert.Equal(new[] { "Display", "Behavior", "Screens", "ProPresenter", "About" },
+        Assert.Equal(new[] { "Display", "Behavior", "Screens", "About" },
             SettingsFormChrome.NavItems.Select(i => i.Label).ToArray());
     }
 }

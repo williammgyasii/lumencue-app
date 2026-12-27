@@ -1,9 +1,10 @@
+using ChurchProjection.UI.Services.Video;
 using ChurchProjection.UI.ViewModels;
 
 namespace ChurchProjection.UI.Services;
 
 /// <summary>
-/// Sends the program feed as an NDI video source (e.g. for OBS, vMix, or ATEM).
+/// Sends the program feed as an NDI source, picture and sound (e.g. for OBS, vMix, or ATEM).
 /// </summary>
 public interface INdiOutputService : IDisposable
 {
@@ -21,6 +22,9 @@ public interface INdiOutputService : IDisposable
 
     /// <summary>Starts sending from the given program view at 1920×1080.</summary>
     void Start(ProjectorViewModel programFeed);
+
+    /// <summary>Sends a live clip's sound with the picture. Safe from any thread; ignored while stopped.</summary>
+    void SendAudio(MediaAudioBlock block);
 
     /// <summary>Stops capture and tears down the NDI sender.</summary>
     void Stop();

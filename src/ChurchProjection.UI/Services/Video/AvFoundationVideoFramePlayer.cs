@@ -16,6 +16,12 @@ internal sealed class AvFoundationVideoFramePlayer : IVideoFramePlayer
 {
     private const int BytesPerPixel = 4;
 
+    /// <summary>Asked twice per 30 fps frame, because UI timers run late; asking once misses frames.</summary>
+    private const int PollMs = 15;
+
+    /// <summary>A 60 fps clip is shown at about 30, which is what NDI and the screens are sized for.</summary>
+    private const int MinFrameGapMs = 24;
+
     private readonly Action<Bitmap> _onFrame;
     private readonly IntPtr _handle;
     private readonly int _width;
@@ -29,6 +35,13 @@ internal sealed class AvFoundationVideoFramePlayer : IVideoFramePlayer
     private DispatcherTimer? _timer;
     private volatile bool _frameReady;
     private bool _disposed;
+    private long _lastFrameMs = -MinFrameGapMs;
+
+    private const int AudioFrames = 4800;
+    private const int AudioChannels = 8;
+    private readonly object _audioLock = new();
+    private Action<MediaAudioBlock>? _audioListener;
+    private Thread? _audioThread;
 
     public AvFoundationVideoFramePlayer(VideoPlayRequest request, Action<Bitmap> onFrame)
     {
@@ -57,7 +70,7 @@ internal sealed class AvFoundationVideoFramePlayer : IVideoFramePlayer
             _stable = new byte[_bufferSize];
             _buffers = [NewBitmap(), NewBitmap(), NewBitmap()];
 
-            _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
+            _timer = new DispatcherTimer(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(PollMs) };
             _timer.Tick += OnTick;
             _timer.Start();
         }
@@ -102,12 +115,42 @@ internal sealed class AvFoundationVideoFramePlayer : IVideoFramePlayer
             Log.Debug("Announcement audio device '{Dev}' ignored on Mac (system default)", deviceId);
     }
 
+    public void SetAudioListener(Action<MediaAudioBlock>? listener)
+    {
+        if (_handle == IntPtr.Zero || _disposed) return;
+        Volatile.Write(ref _audioListener, listener);
+        if (listener is null || _audioThread is not null) return;
+        _audioThread = new Thread(PumpAudio) { IsBackground = true, Name = "LumenCue clip sound" };
+        _audioThread.Start();
+    }
+
+    /// <summary>The native side releases sound only when the clip's own clock reaches it, so this just keeps asking.</summary>
+    private void PumpAudio()
+    {
+        var samples = new float[AudioFrames * AudioChannels];
+        while (true)
+        {
+            int frames, channels, rate;
+            lock (_audioLock)
+            {
+                if (_disposed) return;
+                frames = Native.ReadAudio(_handle, samples, AudioFrames, AudioChannels, out channels, out rate);
+            }
+
+            if (frames <= 0)
+                Thread.Sleep(5);
+            else
+                Volatile.Read(ref _audioListener)?.Invoke(new MediaAudioBlock(samples, AudioFrames, frames, channels, rate));
+        }
+    }
+
     private WriteableBitmap NewBitmap() =>
         new(new PixelSize(_width, _height), new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Opaque);
 
     private void OnTick(object? sender, EventArgs e)
     {
         if (_disposed || _handle == IntPtr.Zero || _stable is null || _buffers is null) return;
+        if (Environment.TickCount64 - _lastFrameMs < MinFrameGapMs) return;
 
         lock (_stableLock)
         {
@@ -116,6 +159,7 @@ internal sealed class AvFoundationVideoFramePlayer : IVideoFramePlayer
         }
 
         if (!_frameReady) return;
+        _lastFrameMs = Environment.TickCount64;
 
         var target = _buffers[_writeIndex];
         using (var fb = target.Lock())
@@ -142,7 +186,8 @@ internal sealed class AvFoundationVideoFramePlayer : IVideoFramePlayer
     public void Dispose()
     {
         if (_disposed) return;
-        _disposed = true;
+        // The sound thread reads the native player under this lock; past here it won't touch it again.
+        lock (_audioLock) _disposed = true;
 
         _timer?.Stop();
         if (_timer is not null) _timer.Tick -= OnTick;
@@ -214,6 +259,10 @@ internal sealed class AvFoundationVideoFramePlayer : IVideoFramePlayer
 
         [DllImport(Lib, EntryPoint = "lc_video_set_paused", CallingConvention = CallingConvention.Cdecl)]
         public static extern void SetPaused(IntPtr handle, int paused);
+
+        [DllImport(Lib, EntryPoint = "lc_video_read_audio", CallingConvention = CallingConvention.Cdecl)]
+        public static extern int ReadAudio(IntPtr handle, [Out] float[] dest, int maxFrames, int maxChannels,
+            out int channels, out int sampleRate);
 
         [DllImport(Lib, EntryPoint = "lc_video_close", CallingConvention = CallingConvention.Cdecl)]
         public static extern void Close(IntPtr handle);

@@ -29,7 +29,6 @@ public static class SettingsFormChrome
         new("Display", "Monitor"),
         new("Behavior", "Tune"),
         new("Screens", "ProjectorScreen"),
-        new("ProPresenter", "Cast"),
         new("About", "InformationOutline"),
     ];
 }

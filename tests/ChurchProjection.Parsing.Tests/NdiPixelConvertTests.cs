@@ -11,7 +11,7 @@ public class NdiPixelConvertTests
         // R, G, B, A — a gold pixel as Avalonia/Skia often stores it on Mac.
         var pixels = new byte[] { 200, 120, 30, 255 };
 
-        NdiPixelConvert.ToStraightOpaqueBgra(pixels, 1, 1, 4, sourceIsRgba: true);
+        NdiPixelConvert.ToStraightBgra(pixels, 1, 1, 4, sourceIsRgba: true, keepAlpha: false);
 
         Assert.Equal(30, pixels[0]);
         Assert.Equal(120, pixels[1]);
@@ -24,7 +24,7 @@ public class NdiPixelConvertTests
     {
         var pixels = new byte[] { 30, 120, 200, 255 };
 
-        NdiPixelConvert.ToStraightOpaqueBgra(pixels, 1, 1, 4, sourceIsRgba: false);
+        NdiPixelConvert.ToStraightBgra(pixels, 1, 1, 4, sourceIsRgba: false, keepAlpha: false);
 
         Assert.Equal(30, pixels[0]);
         Assert.Equal(120, pixels[1]);
@@ -38,7 +38,7 @@ public class NdiPixelConvertTests
         // 50% red in premultiplied RGBA: R=128, G=0, B=0, A=128
         var pixels = new byte[] { 128, 0, 0, 128 };
 
-        NdiPixelConvert.ToStraightOpaqueBgra(pixels, 1, 1, 4, sourceIsRgba: true);
+        NdiPixelConvert.ToStraightBgra(pixels, 1, 1, 4, sourceIsRgba: true, keepAlpha: false);
 
         Assert.Equal(0, pixels[0]);
         Assert.Equal(0, pixels[1]);

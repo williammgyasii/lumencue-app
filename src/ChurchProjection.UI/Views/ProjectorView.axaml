@@ -5,9 +5,10 @@
              x:Class="ChurchProjection.UI.Views.ProjectorView"
              x:DataType="vm:ProjectorViewModel">
 
-  <!-- The compositor renders on an opaque black base; each layer below stacks on top of it, bottom → top,
-       and is independently toggled + faded per channel by the operator's Layers strip. -->
-  <Panel Background="Black">
+  <!-- The compositor renders on a black base (clear under a Transparent theme, so NDI carries alpha); each
+       layer below stacks on top of it, bottom → top, and is independently toggled + faded per channel by the
+       operator's Layers strip. -->
+  <Panel Background="{Binding CanvasBaseBrush}">
 
     <!-- LAYER 1 — Background: the theme colour + its image / live motion loop, gated together. -->
     <Panel IsVisible="{Binding BackgroundLayerEnabled}" Opacity="{Binding BackgroundLayerOpacity}">
@@ -84,9 +85,9 @@
                      MinFontSize="{Binding TitleRegion.MinFontSize}"
                      MaxFontSize="{Binding TitleRegion.MaxFontSize}"
                      LineSpacing="{Binding TitleRegion.LineSpacing}"
-                     OutlineBrush="{Binding OutlineBrush}"
-                     OutlineThickness="{Binding OutlineThickness}"
-                     Effect="{Binding TextShadow}"
+                     OutlineBrush="{Binding TitleRegion.OutlineBrush}"
+                     OutlineThickness="{Binding TitleRegion.OutlineThickness}"
+                     Effect="{Binding TitleRegion.TextShadow}"
                      VerticalAlignment="{Binding TitleRegion.VAlign}"
                      HorizontalAlignment="Stretch" />
         </Grid>
@@ -114,9 +115,9 @@
                      MaxFontSize="{Binding BodyRegion.MaxFontSize}"
                      LineSpacing="{Binding BodyRegion.LineSpacing}"
                      HighlightPhrase="{Binding Word.Phrase, Mode=OneWay}"
-                     OutlineBrush="{Binding OutlineBrush}"
-                     OutlineThickness="{Binding OutlineThickness}"
-                     Effect="{Binding TextShadow}"
+                     OutlineBrush="{Binding BodyRegion.OutlineBrush}"
+                     OutlineThickness="{Binding BodyRegion.OutlineThickness}"
+                     Effect="{Binding BodyRegion.TextShadow}"
                      VerticalAlignment="{Binding BodyRegion.VAlign}"
                      HorizontalAlignment="Stretch" />
         </Grid>
@@ -142,7 +143,9 @@
                      MinFontSize="{Binding FooterRegion.MinFontSize}"
                      MaxFontSize="{Binding FooterRegion.MaxFontSize}"
                      LineSpacing="{Binding FooterRegion.LineSpacing}"
-                     Effect="{Binding TextShadow}"
+                     OutlineBrush="{Binding FooterRegion.OutlineBrush}"
+                     OutlineThickness="{Binding FooterRegion.OutlineThickness}"
+                     Effect="{Binding FooterRegion.TextShadow}"
                      VerticalAlignment="{Binding FooterRegion.VAlign}"
                      HorizontalAlignment="Stretch" />
         </Grid>
@@ -164,9 +167,9 @@
                      MinFontSize="{Binding TimerRegion.MinFontSize}"
                      MaxFontSize="{Binding TimerRegion.MaxFontSize}"
                      LineSpacing="{Binding TimerRegion.LineSpacing}"
-                     OutlineBrush="{Binding OutlineBrush}"
-                     OutlineThickness="{Binding OutlineThickness}"
-                     Effect="{Binding TextShadow}"
+                     OutlineBrush="{Binding TimerRegion.OutlineBrush}"
+                     OutlineThickness="{Binding TimerRegion.OutlineThickness}"
+                     Effect="{Binding TimerRegion.TextShadow}"
                      VerticalAlignment="{Binding TimerRegion.VAlign}"
                      HorizontalAlignment="Stretch" />
         </Grid>

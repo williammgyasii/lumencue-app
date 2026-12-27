@@ -9,7 +9,6 @@ public class OutputRowTests
     [Theory]
     [InlineData(OutputKind.Display, true)]
     [InlineData(OutputKind.Windowed, true)]
-    [InlineData(OutputKind.ProPresenter, false)]
     [InlineData(OutputKind.Ndi, false)]
     public void CanRename_OnlyPhysicalAndWindowedOutputs(OutputKind kind, bool expected)
     {

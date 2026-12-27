@@ -1,7 +1,7 @@
 namespace ChurchProjection.Core.Models.Theme;
 
 /// <summary>
-/// Theme Studio only offers Solid / Image / Placeholder. ATEM key colours stay in the
+/// Theme Studio only offers Solid / Image / Placeholder / Transparent. ATEM key colours stay in the
 /// runtime enum for imported themes, but the editor treats them as Solid + that colour.
 /// </summary>
 public static class ThemeBackgroundStudio
@@ -11,7 +11,18 @@ public static class ThemeBackgroundStudio
         ThemeBackgroundKind.Solid,
         ThemeBackgroundKind.Image,
         ThemeBackgroundKind.Placeholder,
+        ThemeBackgroundKind.Transparent,
     ];
+
+    /// <summary>The Type picker's wording. Saved themes keep the enum names, so only the label changes.</summary>
+    public static string Label(ThemeBackgroundKind kind) => ForEditor(kind) switch
+    {
+        ThemeBackgroundKind.Solid => "Solid colour",
+        ThemeBackgroundKind.Image => "Image",
+        ThemeBackgroundKind.Placeholder => "Motion / video",
+        ThemeBackgroundKind.Transparent => "Transparent",
+        var other => other.ToString(),
+    };
 
     public static ThemeBackgroundKind ForEditor(ThemeBackgroundKind kind) => kind switch
     {

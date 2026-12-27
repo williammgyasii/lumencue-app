@@ -7,13 +7,12 @@ public enum OutputKind
 {
     Display,
     Windowed,
-    ProPresenter,
     Ndi,
 }
 
 /// <summary>
 /// A screen the operator can switch on/off, give a custom name, and assign a view (theme) to: a physical
-/// display, a windowed preview, or ProPresenter. Every active screen renders the single program feed; the
+/// display, a windowed preview, or NDI. Every active screen renders the single program feed; the
 /// window/output coordinator reacts to changes.
 /// </summary>
 public sealed class OutputRow : ReactiveObject
@@ -35,15 +34,15 @@ public sealed class OutputRow : ReactiveObject
         ThemeOptions = themeOptions;
     }
 
-    /// <summary>Stable identity: display key, "windowed", or "propresenter".</summary>
+    /// <summary>Stable identity: display key, "windowed", or "ndi".</summary>
     public string Key { get; }
 
     public OutputKind Kind { get; }
 
-    /// <summary>Physical displays and the windowed preview can be renamed; ProPresenter and NDI cannot.</summary>
+    /// <summary>Physical displays and the windowed preview can be renamed; NDI cannot.</summary>
     public bool CanRename => Kind is OutputKind.Display or OutputKind.Windowed;
 
-    /// <summary>Geometry for Display/Windowed outputs; null for ProPresenter.</summary>
+    /// <summary>Geometry for Display/Windowed outputs; null for NDI.</summary>
     public DisplayOption? Display { get; }
 
     /// <summary>The shared theme-name list, with <see cref="FollowContent"/> first.</summary>
@@ -63,11 +62,18 @@ public sealed class OutputRow : ReactiveObject
         set => this.RaiseAndSetIfChanged(ref _isActive, value);
     }
 
-    /// <summary>The theme this screen forces (e.g. a green-screen lower-third), or "Follow content".</summary>
+    /// <summary>
+    /// The theme this screen forces (e.g. a green-screen lower-third), or "Follow content". A null from the
+    /// picker (its item left the list for a moment) is not a choice and keeps the current view.
+    /// </summary>
     public string SelectedThemeOption
     {
         get => _selectedThemeOption;
-        set => this.RaiseAndSetIfChanged(ref _selectedThemeOption, value);
+        set
+        {
+            if (value is null) return;
+            this.RaiseAndSetIfChanged(ref _selectedThemeOption, value);
+        }
     }
 
     /// <summary>Resolved override theme name, or null to follow the global per-content assignment.</summary>

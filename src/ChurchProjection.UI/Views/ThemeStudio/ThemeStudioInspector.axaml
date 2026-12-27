@@ -21,9 +21,6 @@
     <Style Selector="TextBlock.propSectionTitle.accentTransform">
       <Setter Property="Foreground" Value="#22D3EE" />
     </Style>
-    <Style Selector="TextBlock.propSectionTitle.accentBindings">
-      <Setter Property="Foreground" Value="#F472B6" />
-    </Style>
     <Style Selector="TextBlock.propSectionTitle.accentTheme">
       <Setter Property="Foreground" Value="#A78BFA" />
     </Style>
@@ -85,9 +82,6 @@
     <Style Selector="Button.inspSubTabText.active">
       <Setter Property="BorderBrush" Value="#A78BFA" />
     </Style>
-    <Style Selector="Button.inspSubTabBinding.active">
-      <Setter Property="BorderBrush" Value="#F472B6" />
-    </Style>
     <Style Selector="Button.inspSubTabBox.active">
       <Setter Property="BorderBrush" Value="#FBBF24" />
     </Style>
@@ -99,12 +93,6 @@
     </Style>
     <Style Selector="Button.inspSubTabArrange.active">
       <Setter Property="BorderBrush" Value="#F472B6" />
-    </Style>
-    <Style Selector="Button.inspSubTabBackground.active">
-      <Setter Property="BorderBrush" Value="#7C6CF6" />
-    </Style>
-    <Style Selector="Button.inspSubTabLegibility.active">
-      <Setter Property="BorderBrush" Value="#34D399" />
     </Style>
     <Style Selector="NumericUpDown.propNum">
       <Setter Property="MinWidth" Value="0" />
@@ -133,6 +121,7 @@
 
   <UserControl.Resources>
     <conv:HexColorConverter x:Key="HexColor" />
+    <conv:ThemeBackgroundLabelConverter x:Key="BackgroundLabel" />
   </UserControl.Resources>
 
   <Border Background="#14181F" BorderBrush="#2A303C" BorderThickness="1,0,0,0" ClipToBounds="True">
@@ -157,8 +146,8 @@
                 Command="{Binding ShowThemeInspectorTabCommand}" Content="Theme" />
       </Grid>
 
-      <!-- Region sub-tabs: Layout | Text | Binding | Box -->
-      <Grid Grid.Row="2" ColumnDefinitions="*,*,*,*" Background="#14181F"
+      <!-- Region sub-tabs: Layout | Text | Box -->
+      <Grid Grid.Row="2" ColumnDefinitions="*,*,*" Background="#14181F"
             IsVisible="{Binding ShowRegionSubTabs}">
         <Button Grid.Column="0" Classes="inspSubTab inspSubTabLayout" Classes.active="{Binding IsRegionLayoutTab}"
                 Command="{Binding SelectRegionTabCommand}" CommandParameter="{x:Static vm:RegionInspectorTab.Layout}"
@@ -166,10 +155,7 @@
         <Button Grid.Column="1" Classes="inspSubTab inspSubTabText" Classes.active="{Binding IsRegionTextTab}"
                 Command="{Binding SelectRegionTabCommand}" CommandParameter="{x:Static vm:RegionInspectorTab.Text}"
                 Content="Text" />
-        <Button Grid.Column="2" Classes="inspSubTab inspSubTabBinding" Classes.active="{Binding IsRegionBindingTab}"
-                Command="{Binding SelectRegionTabCommand}" CommandParameter="{x:Static vm:RegionInspectorTab.Binding}"
-                Content="Binding" />
-        <Button Grid.Column="3" Classes="inspSubTab inspSubTabBox" Classes.active="{Binding IsRegionBoxTab}"
+        <Button Grid.Column="2" Classes="inspSubTab inspSubTabBox" Classes.active="{Binding IsRegionBoxTab}"
                 Command="{Binding SelectRegionTabCommand}" CommandParameter="{x:Static vm:RegionInspectorTab.Box}"
                 Content="Box" />
       </Grid>
@@ -189,17 +175,6 @@
         <Button Grid.Column="3" Classes="inspSubTab inspSubTabArrange" Classes.active="{Binding IsShapeArrangeTab}"
                 Command="{Binding SelectShapeTabCommand}" CommandParameter="{x:Static vm:ShapeInspectorTab.Arrange}"
                 Content="Arrange" />
-      </Grid>
-
-      <!-- Theme sub-tabs: Background | Legibility -->
-      <Grid Grid.Row="2" ColumnDefinitions="*,*" Background="#14181F"
-            IsVisible="{Binding ShowThemeSubTabs}">
-        <Button Grid.Column="0" Classes="inspSubTab inspSubTabBackground" Classes.active="{Binding IsThemeBackgroundTab}"
-                Command="{Binding SelectThemeTabCommand}" CommandParameter="{x:Static vm:ThemeInspectorTab.Background}"
-                Content="Background" />
-        <Button Grid.Column="1" Classes="inspSubTab inspSubTabLegibility" Classes.active="{Binding IsThemeLegibilityTab}"
-                Command="{Binding SelectThemeTabCommand}" CommandParameter="{x:Static vm:ThemeInspectorTab.Legibility}"
-                Content="Legibility" />
       </Grid>
 
       <ScrollViewer Grid.Row="3" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
@@ -331,39 +306,57 @@
                                Value="{Binding LineHeightMultiplier}" FormatString="0.00" Margin="0,0,10,0" />
               </Grid>
             </Border>
-          </StackPanel>
-
-          <!-- ── REGION: Binding ── -->
-          <StackPanel IsVisible="{Binding ShowRegionBindingPanel}">
             <Border Classes="propSection">
-              <TextBlock Classes="propSectionTitle accentBindings" Text="WHAT THIS LAYER SHOWS" />
+              <TextBlock Classes="propSectionTitle accentTransform" Text="SHADOW" />
             </Border>
             <Border Classes="propRow">
               <Grid ColumnDefinitions="118,*">
-                <TextBlock Grid.Column="0" Classes="propLabel" Text="Scripture" />
-                <ComboBox Grid.Column="1" Classes="propField" ItemsSource="{Binding ContentFields}"
-                          SelectedItem="{Binding SelScriptureField}" Margin="0,0,10,0" />
+                <TextBlock Grid.Column="0" Classes="propLabel" Text="Shadow" />
+                <CheckBox Grid.Column="1" IsChecked="{Binding SelShadowEnabled}" VerticalAlignment="Center" Margin="10,0,0,0" />
               </Grid>
             </Border>
-            <Border Classes="propRow">
+            <Border Classes="propRow" IsVisible="{Binding SelShadowEnabled}">
               <Grid ColumnDefinitions="118,*">
-                <TextBlock Grid.Column="0" Classes="propLabel" Text="Songs" />
-                <ComboBox Grid.Column="1" Classes="propField" ItemsSource="{Binding ContentFields}"
-                          SelectedItem="{Binding SelSongField}" Margin="0,0,10,0" />
+                <TextBlock Grid.Column="0" Classes="propLabel" Text="Color" />
+                <ColorPicker Grid.Column="1" Classes="propColor" Margin="0,0,10,0"
+                             Color="{Binding SelShadowColor, Converter={StaticResource HexColor}, Mode=TwoWay}" />
               </Grid>
+            </Border>
+            <Border Classes="propRow" IsVisible="{Binding SelShadowEnabled}">
+              <Grid ColumnDefinitions="118,*">
+                <TextBlock Grid.Column="0" Classes="propLabel" Text="Blur" />
+                <NumericUpDown Grid.Column="1" Classes="propNum" Minimum="0" Maximum="30" Increment="1"
+                               Value="{Binding SelShadowBlur}" FormatString="0" Margin="0,0,10,0" />
+              </Grid>
+            </Border>
+            <Border Classes="propRow" IsVisible="{Binding SelShadowEnabled}">
+              <Grid ColumnDefinitions="118,*">
+                <TextBlock Grid.Column="0" Classes="propLabel" Text="Opacity" />
+                <NumericUpDown Grid.Column="1" Classes="propNum" Minimum="0" Maximum="1" Increment="0.05"
+                               Value="{Binding SelShadowOpacity}" FormatString="0.00" Margin="0,0,10,0" />
+              </Grid>
+            </Border>
+            <Border Classes="propSection">
+              <TextBlock Classes="propSectionTitle accentTransform" Text="OUTLINE" />
             </Border>
             <Border Classes="propRow">
               <Grid ColumnDefinitions="118,*">
-                <TextBlock Grid.Column="0" Classes="propLabel" Text="Notes" />
-                <ComboBox Grid.Column="1" Classes="propField" ItemsSource="{Binding ContentFields}"
-                          SelectedItem="{Binding SelNoteField}" Margin="0,0,10,0" />
+                <TextBlock Grid.Column="0" Classes="propLabel" Text="Outline" />
+                <CheckBox Grid.Column="1" IsChecked="{Binding SelOutlineEnabled}" VerticalAlignment="Center" Margin="10,0,0,0" />
               </Grid>
             </Border>
-            <Border Classes="propRow">
+            <Border Classes="propRow" IsVisible="{Binding SelOutlineEnabled}">
               <Grid ColumnDefinitions="118,*">
-                <TextBlock Grid.Column="0" Classes="propLabel" Text="Announcements" />
-                <ComboBox Grid.Column="1" Classes="propField" ItemsSource="{Binding ContentFields}"
-                          SelectedItem="{Binding SelAnnouncementField}" Margin="0,0,10,0" />
+                <TextBlock Grid.Column="0" Classes="propLabel" Text="Color" />
+                <ColorPicker Grid.Column="1" Classes="propColor" Margin="0,0,10,0"
+                             Color="{Binding SelOutlineColor, Converter={StaticResource HexColor}, Mode=TwoWay}" />
+              </Grid>
+            </Border>
+            <Border Classes="propRow" IsVisible="{Binding SelOutlineEnabled}">
+              <Grid ColumnDefinitions="118,*">
+                <TextBlock Grid.Column="0" Classes="propLabel" Text="Width" />
+                <NumericUpDown Grid.Column="1" Classes="propNum" Minimum="0" Maximum="10" Increment="0.5"
+                               Value="{Binding SelOutlineWidth}" FormatString="0.0" Margin="0,0,10,0" />
               </Grid>
             </Border>
           </StackPanel>
@@ -553,7 +546,7 @@
           </StackPanel>
 
           <!-- ── THEME: Background ── -->
-          <StackPanel IsVisible="{Binding ShowThemeBackgroundPanel}">
+          <StackPanel IsVisible="{Binding ShowThemePanel}">
             <Border Classes="propSection">
               <TextBlock Classes="propSectionTitle accentTheme" Text="SCREEN BACKGROUND" />
             </Border>
@@ -561,7 +554,13 @@
               <Grid ColumnDefinitions="118,*">
                 <TextBlock Grid.Column="0" Classes="propLabel" Text="Type" />
                 <ComboBox Grid.Column="1" Classes="propField" ItemsSource="{Binding BackgroundKinds}"
-                          SelectedItem="{Binding BackgroundKind, Mode=TwoWay}" Margin="0,0,10,0" />
+                          SelectedItem="{Binding BackgroundKind, Mode=TwoWay}" Margin="0,0,10,0">
+                  <ComboBox.ItemTemplate>
+                    <DataTemplate x:CompileBindings="False">
+                      <TextBlock Text="{Binding Converter={StaticResource BackgroundLabel}}" />
+                    </DataTemplate>
+                  </ComboBox.ItemTemplate>
+                </ComboBox>
               </Grid>
             </Border>
             <Border Classes="propRow" IsVisible="{Binding ShowBackgroundColor}">
@@ -586,60 +585,6 @@
                 <TextBlock Grid.Column="0" Classes="propLabel" Text="Image fit" />
                 <ComboBox Grid.Column="1" Classes="propField" ItemsSource="{Binding ImageFits}"
                           SelectedItem="{Binding ImageFit}" Margin="0,0,10,0" />
-              </Grid>
-            </Border>
-            <Border Classes="propRow">
-              <Grid ColumnDefinitions="118,*">
-                <TextBlock Grid.Column="0" Classes="propLabel" Text="Layout" />
-                <ComboBox Grid.Column="1" Classes="propField" ItemsSource="{Binding Layouts}"
-                          SelectedItem="{Binding Layout}" Margin="0,0,10,0" />
-              </Grid>
-            </Border>
-          </StackPanel>
-
-          <!-- ── THEME: Legibility ── -->
-          <StackPanel IsVisible="{Binding ShowThemeLegibilityPanel}">
-            <Border Classes="propSection">
-              <TextBlock Classes="propSectionTitle accentTheme" Text="TEXT LEGIBILITY" />
-            </Border>
-            <Border Classes="propRow">
-              <Grid ColumnDefinitions="118,*">
-                <TextBlock Grid.Column="0" Classes="propLabel" Text="Outline" />
-                <CheckBox Grid.Column="1" IsChecked="{Binding OutlineEnabled}" VerticalAlignment="Center" Margin="10,0,0,0" />
-              </Grid>
-            </Border>
-            <Border Classes="propRow">
-              <Grid ColumnDefinitions="118,*">
-                <TextBlock Grid.Column="0" Classes="propLabel" Text="Out color" />
-                <ColorPicker Grid.Column="1" Classes="propColor" Margin="0,0,10,0"
-                             Color="{Binding OutlineColor, Converter={StaticResource HexColor}, Mode=TwoWay}" />
-              </Grid>
-            </Border>
-            <Border Classes="propRow">
-              <Grid ColumnDefinitions="118,*">
-                <TextBlock Grid.Column="0" Classes="propLabel" Text="Out width" />
-                <NumericUpDown Grid.Column="1" Classes="propNum" Minimum="0" Maximum="10" Increment="0.5"
-                               Value="{Binding OutlineWidth}" FormatString="0.0" Margin="0,0,10,0" />
-              </Grid>
-            </Border>
-            <Border Classes="propRow">
-              <Grid ColumnDefinitions="118,*">
-                <TextBlock Grid.Column="0" Classes="propLabel" Text="Shadow" />
-                <CheckBox Grid.Column="1" IsChecked="{Binding ShadowEnabled}" VerticalAlignment="Center" Margin="10,0,0,0" />
-              </Grid>
-            </Border>
-            <Border Classes="propRow">
-              <Grid ColumnDefinitions="118,*">
-                <TextBlock Grid.Column="0" Classes="propLabel" Text="Shd blur" />
-                <NumericUpDown Grid.Column="1" Classes="propNum" Minimum="0" Maximum="30" Increment="1"
-                               Value="{Binding ShadowBlur}" FormatString="0" Margin="0,0,10,0" />
-              </Grid>
-            </Border>
-            <Border Classes="propRow">
-              <Grid ColumnDefinitions="118,*">
-                <TextBlock Grid.Column="0" Classes="propLabel" Text="Shd opacity" />
-                <NumericUpDown Grid.Column="1" Classes="propNum" Minimum="0" Maximum="1" Increment="0.05"
-                               Value="{Binding ShadowOpacity}" FormatString="0.00" Margin="0,0,10,0" />
               </Grid>
             </Border>
           </StackPanel>
