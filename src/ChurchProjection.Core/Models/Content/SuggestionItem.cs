@@ -23,7 +23,11 @@ public sealed class SuggestionItem : INotifyPropertyChanged
     public string Title
     {
         get => _title;
-        set => SetField(ref _title, value);
+        set
+        {
+            if (SetField(ref _title, value))
+                OnPropertyChanged(nameof(ReferenceLabel));
+        }
     }
 
     public string Body
@@ -35,8 +39,15 @@ public sealed class SuggestionItem : INotifyPropertyChanged
     public string Footer
     {
         get => _footer;
-        set => SetField(ref _footer, value);
+        set
+        {
+            if (SetField(ref _footer, value))
+                OnPropertyChanged(nameof(ReferenceLabel));
+        }
     }
+
+    /// <summary>"James 5:1 (AMP)" when the translation is known; bookmarks saved before that show the bare reference.</summary>
+    public string ReferenceLabel => string.IsNullOrWhiteSpace(Footer) ? Title : Footer;
 
     public double Score
     {
@@ -74,13 +85,14 @@ public sealed class SuggestionItem : INotifyPropertyChanged
         set => SetField(ref _isLive, value);
     }
 
-    public bool IsScripture => MatchType == "scripture_reference";
+    public bool IsScripture => MatchType is "scripture_reference" or "scripture_book" or "scripture_quote";
 
     public string ScoreDisplay => $"{Score:P0}";
 
     public string Icon => MatchType switch
     {
-        "scripture_reference" => "B",
+        "scripture_reference" or "scripture_book" => "B",
+        "scripture_quote" => "Q",
         "semantic" => "S",
         _ => "M",
     };

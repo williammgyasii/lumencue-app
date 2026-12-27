@@ -44,7 +44,7 @@ public class SongHitViewModel : ViewModelBase
 /// <summary>One projectable section within an expanded song result.</summary>
 public class SongSlideItem : ReactiveObject
 {
-    private const double BaseWidth = 206;
+    public const double BaseWidth = 206;
     private const double BasePreviewHeight = 116;
     private const double BaseTextSize = 11;
     private const double BaseLabelSize = 10;

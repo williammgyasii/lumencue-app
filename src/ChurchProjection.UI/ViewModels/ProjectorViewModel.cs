@@ -10,6 +10,7 @@ using ChurchProjection.Core.Models.Projection;
 using ChurchProjection.Core.Models.Slides;
 using ChurchProjection.Core.Models.Theme;
 using ChurchProjection.Core.Services;
+using ChurchProjection.Core.WordStudy;
 using ChurchProjection.UI.Services;
 using ReactiveUI;
 using Serilog;
@@ -34,6 +35,13 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
     private DateTime? _countdownTargetUtc;
     private string _countdownDoneMessage = string.Empty;
     private string? _clockFormat;
+
+    // The on-screen timer runs apart from the slide, in the theme's Timer box.
+    private DispatcherTimer? _timerTicker;
+    private DateTime? _timerEndsUtc;
+    private string? _sampleTimerText;
+    private double _timerFontSize = 72;
+    private IBrush _timerBrush = Brushes.White;
 
     private FontFamily _fontFamily = FontFamily.Default;
     private FontFamily _titleFontFamily = FontFamily.Default;
@@ -105,6 +113,9 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
     public RegionVm TitleRegion { get; } = new();
     public RegionVm BodyRegion { get; } = new();
     public RegionVm FooterRegion { get; } = new();
+    public RegionVm TimerRegion { get; } = new() { Visible = false };
+    public double TimerFontSize { get => _timerFontSize; private set => this.RaiseAndSetIfChanged(ref _timerFontSize, value); }
+    public IBrush TimerBrush { get => _timerBrush; private set => this.RaiseAndSetIfChanged(ref _timerBrush, value); }
 
     /// <summary>Decorative shapes painted behind the text.</summary>
     public ObservableCollection<ShapeVm> Shapes { get; } = [];
@@ -173,6 +184,21 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
     }
     public bool ShowAlert => _alertLayerEnabled && !string.IsNullOrEmpty(_alertText);
 
+    private WordStrip? _word;
+    /// <summary>The Hebrew/Greek word strip shown under the live verse (null when none).</summary>
+    public WordStrip? Word
+    {
+        get => _word;
+        private set
+        {
+            var wasShown = _word is not null;
+            this.RaiseAndSetIfChanged(ref _word, value);
+            this.RaisePropertyChanged(nameof(ShowWord));
+            if (wasShown != (value is not null)) RefitForWordStrip();
+        }
+    }
+    public bool ShowWord => _word is not null;
+
     public ProjectorViewModel(IProjectionService projectionService, IThemeService themes,
         string? themeOverride = null, ILiveBackgroundService? liveBackground = null,
         IAnnouncementService? announcements = null, string? screenKey = null,
@@ -235,6 +261,11 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
             })
             .DisposeWith(_subscriptions);
 
+        projectionService.TimerEndsUtc
+            .ObserveOn(RxApp.MainThreadScheduler)
+            .Subscribe(OnTimerChanged)
+            .DisposeWith(_subscriptions);
+
         _themes.Changed
             .ObserveOn(RxApp.MainThreadScheduler)
             .Subscribe(_ =>
@@ -279,6 +310,40 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
         RouteSlideText();
     }
 
+    /// <summary>Shows fixed text in the Timer box (Theme Studio preview), so the box can be styled.</summary>
+    public void SetSampleTimer(string? text)
+    {
+        _sampleTimerText = text;
+        RefreshTimerRegion();
+    }
+
+    private void OnTimerChanged(DateTime? endsUtc)
+    {
+        _timerEndsUtc = endsUtc;
+        if (endsUtc is null)
+        {
+            _timerTicker?.Stop();
+        }
+        else
+        {
+            if (_timerTicker is null)
+            {
+                _timerTicker = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+                _timerTicker.Tick += (_, _) => RefreshTimerRegion();
+            }
+            _timerTicker.Start();
+        }
+        RefreshTimerRegion();
+    }
+
+    private void RefreshTimerRegion()
+    {
+        var text = _sampleTimerText
+                   ?? (_timerEndsUtc is { } endsUtc ? TimerDisplay.Format(endsUtc - DateTime.UtcNow) : null);
+        TimerRegion.DisplayText = text ?? string.Empty;
+        TimerRegion.Visible = text is not null && _appliedTheme?.TimerRegion is { Visible: true };
+    }
+
     /// <summary>Sets the content type used when routing layer bindings in Theme Studio preview.</summary>
     public void SetPreviewSlideType(SlideType type)
     {
@@ -296,7 +361,7 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
         _countdownDoneMessage = slide.Footer;
         _clockFormat = slide.ClockFormat;
 
-        if (slide.Type is SlideType.Countdown or SlideType.Clock)
+        if (slide.HasLiveClock)
         {
             // The footer is repurposed as the "done" message on countdowns; clear the visible footer.
             if (slide.Type == SlideType.Countdown)
@@ -331,7 +396,9 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
             if (remaining <= TimeSpan.Zero)
             {
                 _liveTimer?.Stop();
-                SlideBody = string.IsNullOrWhiteSpace(_countdownDoneMessage) ? "0:00" : _countdownDoneMessage;
+                SlideBody = _countdownDoneMessage;
+                if (string.IsNullOrWhiteSpace(_countdownDoneMessage))
+                    SlideTitle = string.Empty;
                 RouteSlideText();
                 return;
             }
@@ -379,6 +446,7 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
     public void Dispose()
     {
         _liveTimer?.Stop();
+        _timerTicker?.Stop();
         _subscriptions.Dispose();
 
         // Detach bitmaps from the (closing) view's Image controls before disposing, then retire them
@@ -526,6 +594,10 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
         ApplyRegionGeometry(TitleRegion, title, 1.1);
         ApplyRegionGeometry(BodyRegion, body, t.LineHeightMultiplier);
         ApplyRegionGeometry(FooterRegion, footer, 1.1);
+        ApplyRegionGeometry(TimerRegion, t.TimerRegion, 1.0);
+        TimerFontSize = t.TimerFontSize;
+        TimerBrush = ParseBrush(t.TimerColor, Brushes.White);
+        RefreshTimerRegion();
         TitleRegion.SetLiveFrame(_liveFrame);
         BodyRegion.SetLiveFrame(_liveFrame);
         FooterRegion.SetLiveFrame(_liveFrame);
@@ -544,7 +616,7 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
         RouteSlideText();
     }
 
-    private static void ApplyRegionGeometry(RegionVm vm, ThemeRegion? region, double lineSpacing)
+    private void ApplyRegionGeometry(RegionVm vm, ThemeRegion? region, double lineSpacing)
     {
         if (region is null)
         {
@@ -553,6 +625,16 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
         }
 
         vm.Apply(region, lineSpacing);
+        if (_word is not null && !IsLowerThird) (vm.Y, vm.Height) = WordStripRoom.Fit(region.Y, region.Height);
+    }
+
+    private void RefitForWordStrip()
+    {
+        if (_appliedTheme is not { } t) return;
+        var (title, body, footer) = t.ResolveActiveRegions();
+        ApplyRegionGeometry(TitleRegion, title, 1.1);
+        ApplyRegionGeometry(BodyRegion, body, t.LineHeightMultiplier);
+        ApplyRegionGeometry(FooterRegion, footer, 1.1);
     }
 
     private void LoadBackgroundImage(Theme t)
@@ -672,6 +754,7 @@ public class ProjectorViewModel : ViewModelBase, IActivatableViewModel, IDisposa
         }
 
         AlertText = s.AlertText ?? string.Empty;
+        Word = s.Word;
     }
 
     private static FontFamily ResolveFontFamily(string name)

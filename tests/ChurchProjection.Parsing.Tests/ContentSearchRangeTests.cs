@@ -135,6 +135,8 @@ public class ContentSearchRangeTests
             ScriptureReference reference, string translation = "BSB", CancellationToken cancellationToken = default)
             => Task.FromResult<ScripturePassage?>(null);
 
+        public Task<List<ScripturePassage>> GetAllVersesAsync(string translation, CancellationToken cancellationToken = default)
+            => Task.FromResult(new List<ScripturePassage>());
         public Task<List<Song>> GetAllSongsAsync(CancellationToken cancellationToken = default)
             => Task.FromResult(new List<Song>());
 

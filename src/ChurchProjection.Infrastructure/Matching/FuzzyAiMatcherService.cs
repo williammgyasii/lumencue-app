@@ -2,15 +2,12 @@ using System.Reactive.Subjects;
 using ChurchProjection.Core.Models.Content;
 using ChurchProjection.Core.Parsing;
 using ChurchProjection.Core.Services;
-using FuzzySharp;
 using Serilog;
 
 namespace ChurchProjection.Infrastructure.Matching;
 
 public class FuzzyAiMatcherService : IAiMatcherService
 {
-    private const int MinWordsForFuzzy = 3;
-    private const int MinFuzzyScore = 55;
     private const int MaxResults = 5;
     // Upper bound on how many individual verse cards a single spoken range may produce, so an
     // accidental "verse one to one hundred" can't flood the suggestions list.
@@ -19,8 +16,12 @@ public class FuzzyAiMatcherService : IAiMatcherService
 
     private readonly IContentLibraryService _contentLibrary;
 
-    // Immutable snapshot swapped on update so reads never take a lock.
-    private volatile IReadOnlyList<(string Id, string Text)> _index = [];
+    // Immutable snapshots swapped on update so reads never take a lock.
+    private volatile ContentSnapshot _content = new(PhraseMatchIndex.Build([]), new Dictionary<string, string>());
+    // Verse ids are "Book|Chapter|Verse"; empty until IndexVerseQuotesAsync finishes.
+    private volatile PhraseMatchIndex _verseQuotes = PhraseMatchIndex.Build([]);
+
+    private sealed record ContentSnapshot(PhraseMatchIndex Index, IReadOnlyDictionary<string, string> TextById);
 
     // Selected translation; written from the UI thread, read on the matcher worker. Reference
     // assignment is atomic and volatile guarantees the worker sees the latest value.
@@ -29,6 +30,7 @@ public class FuzzyAiMatcherService : IAiMatcherService
     // Anchor for spoken verse navigation ("next verse"); updated only from the once-per-utterance
     // segment stream so it is never reset by stale sliding-window text. Always a single verse.
     private volatile ScriptureReference? _navAnchor;
+    private volatile ScriptureReference? _liveScripture;
 
     // Stitches a reference spoken in fragments across pauses (book → chapter → verse). The gap timeout
     // comfortably bridges a preacher's mid-reference pauses without gluing on unrelated later numbers.
@@ -72,12 +74,28 @@ public class FuzzyAiMatcherService : IAiMatcherService
         var ids = contentIds.ToList();
         var count = Math.Min(texts.Count, ids.Count);
 
-        var next = new List<(string Id, string Text)>(count);
+        var textById = new Dictionary<string, string>(count);
         for (int i = 0; i < count; i++)
-            next.Add((ids[i], texts[i]));
+            textById[ids[i]] = texts[i];
 
-        _index = next;
-        Log.Debug("AI matcher index updated with {Count} items", next.Count);
+        _content = new ContentSnapshot(PhraseMatchIndex.Build(textById.Select(p => (p.Key, p.Value))), textById);
+        Log.Debug("AI matcher index updated with {Count} items", textById.Count);
+    }
+
+    public async Task IndexVerseQuotesAsync(IReadOnlyList<string> translations, CancellationToken cancellationToken = default)
+    {
+        var started = DateTime.UtcNow;
+        var verses = new List<(string Id, string Text)>();
+        foreach (var translation in translations)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            foreach (var v in await _contentLibrary.GetAllVersesAsync(translation, cancellationToken).ConfigureAwait(false))
+                verses.Add(($"{v.Book}|{v.Chapter}|{v.VerseStart}", v.Text));
+        }
+
+        _verseQuotes = await Task.Run(() => PhraseMatchIndex.Build(verses), cancellationToken).ConfigureAwait(false);
+        Log.Information("Verse quote matching ready: {Count} verses from {Translations} in {Ms} ms",
+            verses.Count, string.Join(",", translations), (int)(DateTime.UtcNow - started).TotalMilliseconds);
     }
 
     public async Task<List<AiSuggestion>> MatchAsync(string transcriptChunk, bool scriptureOnly = false, CancellationToken cancellationToken = default)
@@ -93,6 +111,8 @@ public class FuzzyAiMatcherService : IAiMatcherService
             cancellationToken.ThrowIfCancellationRequested();
             await AddScriptureSuggestionsAsync(r, suggestions, cancellationToken).ConfigureAwait(false);
         }
+
+        await AddVerseQuoteSuggestionsAsync(transcriptChunk, suggestions, cancellationToken).ConfigureAwait(false);
 
         if (scriptureOnly || !_includeContentMatches || suggestions.Count >= MaxResults) return suggestions;
 
@@ -115,16 +135,22 @@ public class FuzzyAiMatcherService : IAiMatcherService
 
     public async Task<List<AiSuggestion>> AccumulateSpokenAsync(string finalSegmentText, CancellationToken cancellationToken = default)
     {
-        var reference = _referenceBuilder.Accept(finalSegmentText, DateTimeOffset.UtcNow);
-        if (reference is null) return [];
+        var heard = _referenceBuilder.Accept(finalSegmentText, DateTimeOffset.UtcNow);
+        if (heard is null) return [];
+        var bookOnly = _referenceBuilder.LastWasBookOnly;
+        var reference = ReadingAlong.Resolve(heard, _referenceBuilder.LastVerseWasLoose, _liveScripture);
 
         // Keep the spoken-navigation anchor aligned with what was just (progressively) referenced.
         _navAnchor = new ScriptureReference(reference.Book, reference.Chapter, reference.VerseStart, VerseEnd: null);
 
         var suggestions = new List<AiSuggestion>();
         await AddScriptureSuggestionsAsync(reference, suggestions, cancellationToken).ConfigureAwait(false);
-        return suggestions;
+        return bookOnly
+            ? suggestions.Select(s => s with { MatchType = "scripture_book" }).ToList()
+            : suggestions;
     }
+
+    public void NoteLiveScripture(ScriptureReference? live) => _liveScripture = live;
 
     public async Task<List<AiSuggestion>> NavigateAsync(NavCommand command, CancellationToken cancellationToken = default)
     {
@@ -269,37 +295,52 @@ public class FuzzyAiMatcherService : IAiMatcherService
         _referenceNotFound.OnNext(new ReferenceNotFound(label));
     }
 
+    private async Task AddVerseQuoteSuggestionsAsync(string transcriptChunk, List<AiSuggestion> suggestions, CancellationToken cancellationToken)
+    {
+        foreach (var match in _verseQuotes.Match(transcriptChunk))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var parts = match.Id.Split('|');
+            var reference = new ScriptureReference(parts[0], int.Parse(parts[1]), int.Parse(parts[2]), VerseEnd: null);
+            var contentId = $"scripture:{reference.Book}:{reference.Chapter}:{reference.VerseStart}";
+            if (suggestions.Any(s => s.ContentId == contentId)) continue;
+
+            var verses = await _contentLibrary
+                .GetOrFetchVersesAsync(reference, CurrentTranslation, localOnly: true, cancellationToken: cancellationToken)
+                .ConfigureAwait(false);
+            if (verses.Count == 0) continue;
+
+            var v = verses[0];
+            suggestions.Add(new AiSuggestion(
+                ContentId: contentId,
+                Title: v.Reference,
+                Body: v.Text,
+                Footer: $"{v.Reference} ({v.Translation})",
+                Score: match.Score,
+                MatchType: "scripture_quote"));
+        }
+    }
+
     private void AddFuzzySuggestions(string transcriptChunk, List<AiSuggestion> suggestions, CancellationToken cancellationToken)
     {
-        var index = _index;
-        if (index.Count == 0) return;
-
-        var words = transcriptChunk.Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (words.Length < MinWordsForFuzzy) return;
-
+        var content = _content;
         cancellationToken.ThrowIfCancellationRequested();
 
-        var scoredItems = index
-            .Select(item => (item.Id, item.Text, Score: Fuzz.TokenSetRatio(transcriptChunk, item.Text)))
-            .Where(x => x.Score >= MinFuzzyScore)
-            .OrderByDescending(x => x.Score)
-            .Take(MaxResults)
-            .ToList();
-
-        foreach (var match in scoredItems)
+        foreach (var match in content.Index.Match(transcriptChunk))
         {
             if (suggestions.Any(s => s.ContentId == match.Id)) continue;
 
-            var lines = match.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            var text = content.TextById[match.Id];
+            var lines = text.Split('\n', StringSplitOptions.RemoveEmptyEntries);
             var title = lines.Length > 0 ? lines[0] : match.Id;
-            var body = match.Text.Length > BodyPreviewLength ? match.Text[..BodyPreviewLength] + "..." : match.Text;
+            var body = text.Length > BodyPreviewLength ? text[..BodyPreviewLength] + "..." : text;
 
             suggestions.Add(new AiSuggestion(
                 ContentId: match.Id,
                 Title: title,
                 Body: body,
                 Footer: "",
-                Score: match.Score / 100.0,
+                Score: match.Score,
                 MatchType: "fuzzy"));
         }
     }

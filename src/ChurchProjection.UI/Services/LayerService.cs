@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.Reactive.Subjects;
 using ChurchProjection.Core.Models.Projection;
+using ChurchProjection.Core.WordStudy;
 
 namespace ChurchProjection.UI.Services;
 
@@ -69,13 +70,22 @@ public sealed class LayerService : ILayerService
         c.Publish(s with { AlertText = string.IsNullOrWhiteSpace(text) ? null : text });
     }
 
+    public void SetWord(WordStrip? word)
+    {
+        _word = word;
+        foreach (var c in _channels.Values)
+            c.Publish(c.Subject.Value with { Word = word });
+    }
+
+    private WordStrip? _word;
+
     private ChannelLayers Get(string? key) =>
         _channels.GetOrAdd(string.IsNullOrEmpty(key) ? MediaTarget.AllScreens : key,
-            _ => new ChannelLayers());
+            _ => new ChannelLayers(LayerSnapshot.Default with { Word = _word }));
 
-    private sealed class ChannelLayers
+    private sealed class ChannelLayers(LayerSnapshot initial)
     {
-        public BehaviorSubject<LayerSnapshot> Subject { get; } = new(LayerSnapshot.Default);
+        public BehaviorSubject<LayerSnapshot> Subject { get; } = new(initial);
         public void Publish(LayerSnapshot s) => Subject.OnNext(s);
     }
 }

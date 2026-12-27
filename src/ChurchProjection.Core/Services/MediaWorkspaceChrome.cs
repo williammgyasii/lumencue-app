@@ -7,4 +7,9 @@ namespace ChurchProjection.Core.Services;
 public static class MediaWorkspaceChrome
 {
     public static bool UtilityBarsExpanded(bool isMediaMode) => !isMediaMode;
+
+    /// <summary>Backgrounds start collapsed; switching workspace never opens them, only the operator does.</summary>
+    public const bool BackgroundsExpandedAtStart = false;
+
+    public static bool BackgroundsExpanded(bool isMediaMode, bool current) => !isMediaMode && current;
 }

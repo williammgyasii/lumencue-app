@@ -55,6 +55,17 @@ public static class LyricFollow
     }
 
     /// <summary>
+    /// The words to score: the end of what was already committed, then the words still being sung.
+    /// Singing over music rarely commits a sentence (often one every ~30 s), so waiting for commits
+    /// leaves follow a verse behind; the in-progress words keep it current.
+    /// </summary>
+    public static IReadOnlyList<string> Window(IReadOnlyList<string> committedTail, string? inProgress, int size)
+    {
+        var words = committedTail.Concat(Tokenize(inProgress)).ToList();
+        return words.Count > size ? words.GetRange(words.Count - size, size) : words;
+    }
+
+    /// <summary>
     /// Scores <paramref name="window"/> (recent recognised words) against each slide in
     /// <paramref name="slides"/>. Returns -1 best index when there is nothing meaningful to score.
     /// </summary>

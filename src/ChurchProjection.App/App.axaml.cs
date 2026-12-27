@@ -3,6 +3,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using ChurchProjection.Core.Models.Tenancy;
 using ChurchProjection.Core.Services;
+using ChurchProjection.Core.WordStudy;
 using ChurchProjection.Infrastructure.Audio;
 using ChurchProjection.Infrastructure.Bible;
 using ChurchProjection.Infrastructure.Data;
@@ -11,6 +12,7 @@ using ChurchProjection.Infrastructure.Search;
 using ChurchProjection.Infrastructure.Services;
 using ChurchProjection.UI.Services;
 using ChurchProjection.UI.ViewModels;
+using ChurchProjection.UI.ViewModels.Operator;
 using ChurchProjection.UI.Views;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -80,6 +82,11 @@ public class App : Application
         services.AddSingleton<SongRepository>();
         services.AddSingleton<SettingsRepository>();
         services.AddSingleton<NotesRepository>();
+        services.AddSingleton<WordStudyRepository>();
+        services.AddSingleton(sp => new WordStudyImporter(
+            sp.GetRequiredService<WordStudyRepository>(), new HttpClient { Timeout = TimeSpan.FromMinutes(5) }));
+        services.AddSingleton<IWordStudySource, WordStudySource>();
+        services.AddSingleton<WordStudyViewModel>();
         services.AddSingleton<BibleCacheService>();
         services.AddSingleton<FreeBibleApiClient>(sp =>
             new FreeBibleApiClient(sp.GetRequiredService<BibleCacheService>()));
@@ -237,6 +244,27 @@ public class App : Application
 
     private IClassicDesktopStyleApplicationLifetime? _desktop;
     private bool _signOutWired;
+    private SermonLogRecorder? _sermonLog;
+
+    /// <summary>Records heard / suggested / live lines for this session when the booth has opted in.</summary>
+    private async Task StartSermonLogAsync(IServiceProvider services)
+    {
+        if (_sermonLog is not null) return;
+        try
+        {
+            if (!await services.GetRequiredService<SettingsRepository>().GetBoolAsync(SermonLog.SettingKey))
+                return;
+            _sermonLog = new SermonLogRecorder(
+                Path.Combine(AppPaths.DataDirectory, "transcripts"),
+                services.GetRequiredService<ITranscriptionService>().Segments,
+                services.GetRequiredService<ISuggestionEngine>().Suggestions,
+                services.GetRequiredService<IProjectionService>().CurrentSlide);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Sermon log not started");
+        }
+    }
     private bool _inOperator;
     private bool _forcedReauthInProgress;
 
@@ -325,6 +353,7 @@ public class App : Application
         }
 
         await operatorVm.InitializeAsync();
+        await StartSermonLogAsync(_services);
         _services.GetRequiredService<ISyncScheduler>().Start();
         _services.GetRequiredService<WindowManager>().ShowAll();
         _inOperator = true;

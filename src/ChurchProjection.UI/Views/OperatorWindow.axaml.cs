@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.ReactiveUI;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using ChurchProjection.Core.Models.Content;
 using ChurchProjection.Core.Models.Slides;
 using ChurchProjection.Core.Services;
@@ -44,6 +45,7 @@ public partial class OperatorWindow : ReactiveWindow<OperatorViewModel>
     }
 
     private TranscriptionViewModel? _transcriptVm;
+    private readonly DeferredClick _suggestionClick = new();
 
     private void OnTranscriptPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -86,6 +88,11 @@ public partial class OperatorWindow : ReactiveWindow<OperatorViewModel>
 
     private void OnTopicalListSizeChanged(object? sender, SizeChangedEventArgs e)
         => ApplyFindScriptureCardWidths();
+
+    private void OnNowSingingListSizeChanged(object? sender, SizeChangedEventArgs e)
+    {
+        if (DataContext is OperatorViewModel vm) vm.SetNowSingingPaneWidth(e.NewSize.Width);
+    }
 
     private void ApplyScriptureCardWidths()
     {
@@ -221,6 +228,12 @@ public partial class OperatorWindow : ReactiveWindow<OperatorViewModel>
             case OperatorShortcutAction.Blank:
                 vm.BlankCommand.Execute().Subscribe();
                 break;
+            case OperatorShortcutAction.BookmarkLive:
+                vm.BookmarkLive();
+                break;
+            case OperatorShortcutAction.ClearText:
+                vm.ClearTextCommand.Execute().Subscribe();
+                break;
             case OperatorShortcutAction.PageForward:
                 if (vm.ShowNowSinging && vm.HasNowSinging) vm.StepLive(+1);
                 else if (vm.IsNotesTab && vm.HasOpenNote) vm.StepNoteLive(+1);
@@ -257,11 +270,19 @@ public partial class OperatorWindow : ReactiveWindow<OperatorViewModel>
             vm.SendItemToLive(item);
     }
 
-    public void OnSuggestionsTapped(object? sender, TappedEventArgs e)
+    public async void OnSuggestionsTapped(object? sender, TappedEventArgs e)
     {
-        if (DataContext is OperatorViewModel vm && sender is ListBox { SelectedItem: SuggestionItem item }
-            && LiveClickPolicy.GoesLive(isDoubleClick: false, vm.SingleClickGoesLive))
+        if (DataContext is not OperatorViewModel vm || sender is not ListBox { SelectedItem: SuggestionItem item }) return;
+
+        if (LiveClickPolicy.GoesLive(isDoubleClick: false, vm.SingleClickGoesLive))
+        {
             vm.SendSuggestionToLive(item);
+            return;
+        }
+
+        var window = PlatformSettings?.GetDoubleTapTime(e.Pointer.Type) ?? TimeSpan.FromMilliseconds(500);
+        if (await _suggestionClick.WaitForSingleAsync(window))
+            vm.ShowFullChapter(item);
     }
 
     public void OnTopicalListTapped(object? sender, TappedEventArgs e)
@@ -285,6 +306,19 @@ public partial class OperatorWindow : ReactiveWindow<OperatorViewModel>
     {
         if (DataContext is OperatorViewModel vm && sender is Control { DataContext: LiveCompareCard card })
             vm.SendCompareLive(card);
+    }
+
+    public void OnVerseWordDoubleTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Source is Visual clicked && clicked.FindAncestorOfType<Button>(includeSelf: true) is not null) return;
+        if (DataContext is OperatorViewModel vm && sender is Control { DataContext: WordChoice word })
+            vm.SendWordToLive(word);
+    }
+
+    public void OnWordMeaningClick(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is not OperatorViewModel vm || sender is not Button { DataContext: MeaningChoice meaning, Tag: WordChoice word }) return;
+        vm.SendWordToLive(word, meaning.Text);
     }
 
     public void OnContentListDoubleTapped(object? sender, TappedEventArgs e)
@@ -559,6 +593,32 @@ public partial class OperatorWindow : ReactiveWindow<OperatorViewModel>
             await PromptAddSlideAsync(slide.Section);
     }
 
+    public async void OnDuplicateSectionMenu(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        try
+        {
+            if (DataContext is OperatorViewModel vm && sender is MenuItem { DataContext: SongSlideItem slide })
+                await vm.DuplicateNowSingingSectionAsync(slide.Section);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Failed to duplicate a Now Singing section");
+        }
+    }
+
+    public async void OnDeleteSectionMenu(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        try
+        {
+            if (DataContext is OperatorViewModel vm && sender is MenuItem { DataContext: SongSlideItem slide })
+                await vm.DeleteNowSingingSectionAsync(slide.Section);
+        }
+        catch (Exception ex)
+        {
+            Log.Error(ex, "Failed to delete a Now Singing section");
+        }
+    }
+
     private async Task PromptAddSlideAsync(SongSection? after)
     {
         try
@@ -674,6 +734,7 @@ public partial class OperatorWindow : ReactiveWindow<OperatorViewModel>
 
     public void OnSuggestionsDoubleTapped(object? sender, TappedEventArgs e)
     {
+        _suggestionClick.Cancel();
         if (DataContext is not OperatorViewModel vm) return;
 
         if (sender is ListBox listBox && listBox.SelectedItem is SuggestionItem item)
@@ -712,16 +773,23 @@ public partial class OperatorWindow : ReactiveWindow<OperatorViewModel>
             vm.Transcription.ToggleBookmark(item);
     }
 
+    public void OnBookmarksTapped(object? sender, TappedEventArgs e)
+    {
+        if (e.Source is Visual source && source.FindAncestorOfType<Button>(includeSelf: true) is not null) return;
+        if (DataContext is OperatorViewModel vm && sender is ListBox { SelectedItem: SuggestionItem item })
+            vm.ShowFullChapter(item);
+    }
+
     public void OnBookmarksDoubleTapped(object? sender, TappedEventArgs e)
     {
         if (DataContext is OperatorViewModel vm && sender is ListBox { SelectedItem: SuggestionItem item })
-            vm.SendSuggestionToLive(item);
+            vm.SendBookmarkToLive(item);
     }
 
     public void OnSendBookmarkToLiveMenu(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
     {
         if (DataContext is OperatorViewModel vm && sender is MenuItem { DataContext: SuggestionItem item })
-            vm.SendSuggestionToLive(item);
+            vm.SendBookmarkToLive(item);
     }
 
     public void OnRemoveBookmarkMenu(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
@@ -752,6 +820,28 @@ public partial class OperatorWindow : ReactiveWindow<OperatorViewModel>
     {
         if (DataContext is OperatorViewModel vm && sender is MenuItem { DataContext: ContentItem item })
             vm.BookmarkScripture(item);
+    }
+
+    public async void OnCopyScriptureTextMenu(object? sender, Avalonia.Interactivity.RoutedEventArgs e)
+    {
+        if (sender is not MenuItem { DataContext: ContentItem { Source: ScripturePassage verse } }) return;
+        if (Clipboard is null) return;
+        try
+        {
+            await Clipboard.SetTextAsync(ScriptureCopyText.For(verse));
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Copying {Reference} to the clipboard failed", verse.Reference);
+        }
+    }
+
+    // A song opened from search or the Sunday playlist gets selected here; bring it into view so
+    // the operator can right-click it to edit.
+    public void OnLibrarySelectionChanged(object? sender, SelectionChangedEventArgs e)
+    {
+        if (sender is ListBox { SelectedItem: { } song } list)
+            list.ScrollIntoView(song);
     }
 
     // Double-click a library song = open it in the "Now Singing" tab (load its slides).

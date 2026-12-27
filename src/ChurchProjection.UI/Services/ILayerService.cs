@@ -1,5 +1,6 @@
 using System;
 using ChurchProjection.Core.Models.Projection;
+using ChurchProjection.Core.WordStudy;
 
 namespace ChurchProjection.UI.Services;
 
@@ -15,7 +16,8 @@ public sealed record LayerSnapshot(
     bool OverlayEnabled, double OverlayOpacity,
     bool AlertEnabled, double AlertOpacity,
     string? OverlayImagePath, OverlayAnchor OverlayAnchor, double OverlayScale,
-    string? AlertText)
+    string? AlertText,
+    WordStrip? Word = null)
 {
     /// <summary>Every layer enabled, fully opaque, no overlay/alert content — the default for a fresh channel.</summary>
     public static LayerSnapshot Default { get; } = new(
@@ -47,4 +49,7 @@ public interface ILayerService
 
     /// <summary>Set (or clear, with null/empty) the alert banner text for a channel.</summary>
     void SetAlert(string channelId, string? text);
+
+    /// <summary>Show (or clear, with null) the Hebrew/Greek word strip under the verse on every channel.</summary>
+    void SetWord(WordStrip? word);
 }

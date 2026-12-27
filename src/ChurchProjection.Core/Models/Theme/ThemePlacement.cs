@@ -50,6 +50,14 @@ public static class ThemePlacement
         return (Clamp(x, minX, maxX), Clamp(y, minY, maxY));
     }
 
+    /// <summary>Top-left that puts the rectangle midway across and/or down the canvas; an axis not
+    /// asked for keeps its current value.</summary>
+    public static (double X, double Y) Center(
+        double x, double y, double width, double height,
+        double canvasWidth, double canvasHeight,
+        bool horizontally, bool vertically) =>
+        (horizontally ? (canvasWidth - width) / 2 : x, vertically ? (canvasHeight - height) / 2 : y);
+
     private static double Clamp(double value, double min, double max)
     {
         if (max < min) max = min; // degenerate (object spans more than the allowed range): pin to min

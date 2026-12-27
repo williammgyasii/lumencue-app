@@ -35,6 +35,20 @@ public class ApiBibleChapterParsingTests
     }
 
     [Fact]
+    public void Splits_half_verse_markers_and_keeps_a_shared_verse_with_the_block_it_starts_in()
+    {
+        const string content = "[1] Greetings. [2-5a] It is clear to us. [5b-6] You paid attention.";
+
+        var verses = ApiBibleClient.ParseChapterContent(content, "1 Thessalonians", 1, "MSG", "1TH.1");
+
+        Assert.Equal([1, 2, 3, 4, 5, 6], verses.Select(v => v.VerseStart).ToArray());
+        Assert.Equal("Greetings.", verses[0].Text);
+        Assert.Equal("It is clear to us.", verses[3].Text);
+        Assert.Equal("It is clear to us.", verses[4].Text);
+        Assert.Equal("You paid attention.", verses[5].Text);
+    }
+
+    [Fact]
     public void Asking_for_a_verse_inside_a_group_resolves_to_the_group_text()
     {
         const string content = "[1-2] First block. [3-5] Second block.";

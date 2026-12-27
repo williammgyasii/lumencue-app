@@ -97,6 +97,7 @@ public sealed class SongEditorViewModel : ViewModelBase, IDisposable
     public ReactiveCommand<Unit, Unit> AddSectionCommand { get; }
     public ReactiveCommand<SongSectionVm, Unit> MoveUpCommand { get; }
     public ReactiveCommand<SongSectionVm, Unit> MoveDownCommand { get; }
+    public ReactiveCommand<SongSectionVm, Unit> DuplicateSectionCommand { get; }
     public ReactiveCommand<SongSectionVm, Unit> DeleteSectionCommand { get; }
     public ReactiveCommand<Unit, Unit> SaveCommand { get; }
     public ReactiveCommand<Unit, Unit> PreviewPrevCommand { get; }
@@ -141,6 +142,16 @@ public sealed class SongEditorViewModel : ViewModelBase, IDisposable
 
         MoveUpCommand = ReactiveCommand.Create<SongSectionVm>(s => Move(s, -1));
         MoveDownCommand = ReactiveCommand.Create<SongSectionVm>(s => Move(s, +1));
+
+        DuplicateSectionCommand = ReactiveCommand.Create<SongSectionVm>(s =>
+        {
+            var i = Sections.IndexOf(s);
+            if (i < 0) return;
+            var copy = AttachSection(new SongSectionVm(s.SectionType, s.Text));
+            Sections.Insert(i + 1, copy);
+            SelectedSection = copy;
+            RefreshAllPages();
+        });
 
         DeleteSectionCommand = ReactiveCommand.Create<SongSectionVm>(s =>
         {

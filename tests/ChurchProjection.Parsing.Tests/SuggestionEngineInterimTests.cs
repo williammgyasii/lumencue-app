@@ -1,3 +1,4 @@
+using ChurchProjection.Core.Models.Content;
 using ChurchProjection.Core.Parsing;
 using ChurchProjection.Core.Services;
 using ChurchProjection.Infrastructure.Matching;
@@ -33,8 +34,10 @@ public class SuggestionEngineInterimTests
             => Task.FromResult(new List<AiSuggestion>());
 
         public void UpdateContentLibrary(IEnumerable<string> contentTexts, IEnumerable<string> contentIds) { }
+        public Task IndexVerseQuotesAsync(IReadOnlyList<string> translations, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public void NoteSpokenSegment(string finalSegmentText) { }
 
+        public void NoteLiveScripture(ScriptureReference? live) { }
         public Task<List<AiSuggestion>> NavigateAsync(NavCommand command, CancellationToken cancellationToken = default)
             => Task.FromResult(new List<AiSuggestion>());
 

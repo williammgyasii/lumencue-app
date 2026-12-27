@@ -13,8 +13,8 @@ public sealed class PreServiceViewModel : ReactiveObject
 {
     private readonly OperatorViewModel _operator;
     private double _minutes = 5;
-    private string _heading = "Service begins in";
-    private string _doneMessage = "Welcome!";
+    private string _heading = "";
+    private string _doneMessage = "";
     private string _clockHeading = "";
 
     public PreServiceViewModel(OperatorViewModel op)
@@ -23,7 +23,10 @@ public sealed class PreServiceViewModel : ReactiveObject
 
         StartCountdownCommand = ReactiveCommand.Create(() =>
         {
-            _operator.StartCountdown(Minutes, Heading, DoneMessage);
+            if (InThemeBox)
+                _operator.StartThemeTimer(Minutes);
+            else
+                _operator.StartCountdown(Minutes, Heading, DoneMessage);
             CloseRequested?.Invoke();
         });
 
@@ -35,7 +38,7 @@ public sealed class PreServiceViewModel : ReactiveObject
 
         ClearCommand = ReactiveCommand.Create(() =>
         {
-            _operator.BlankCommand.Execute(Unit.Default).Subscribe();
+            _operator.StopTimer();
             CloseRequested?.Invoke();
         });
 
@@ -44,6 +47,21 @@ public sealed class PreServiceViewModel : ReactiveObject
             if (double.TryParse(m, out var v)) Minutes = v;
         });
     }
+
+    private bool _inThemeBox = true;
+
+    /// <summary>True: the timer runs in the themes' Timer box over whatever is live. False: full screen.</summary>
+    public bool InThemeBox
+    {
+        get => _inThemeBox;
+        set
+        {
+            this.RaiseAndSetIfChanged(ref _inThemeBox, value);
+            this.RaisePropertyChanged(nameof(IsFullScreen));
+        }
+    }
+
+    public bool IsFullScreen { get => !_inThemeBox; set => InThemeBox = !value; }
 
     public double Minutes { get => _minutes; set => this.RaiseAndSetIfChanged(ref _minutes, Math.Clamp(value, 0, 600)); }
     public string Heading { get => _heading; set => this.RaiseAndSetIfChanged(ref _heading, value); }

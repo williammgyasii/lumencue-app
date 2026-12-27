@@ -364,8 +364,8 @@
           </Border.Styles>
 
           <Panel>
-          <!-- Bible: two sibling views — Bookmarks (top) and Compare (bottom), like Songs library / setlist. -->
-          <Grid IsVisible="{Binding IsBibleMode}" RowDefinitions="*,8,*" ClipToBounds="True">
+          <!-- Bible: sibling views — Bookmarks, Compare, and the live verse's Hebrew/Greek Words. -->
+          <Grid IsVisible="{Binding IsBibleMode}" RowDefinitions="*,8,Auto,8,1.4*" ClipToBounds="True">
             <Border Grid.Row="0" Background="#14181F">
               <DockPanel>
                 <Border DockPanel.Dock="Top" Classes="sectionHeader" BorderBrush="#2A303C" BorderThickness="0,0,0,1">
@@ -380,12 +380,12 @@
                                Text="No bookmarks yet — star a verse to pin it here"
                                Foreground="#5B626E" FontSize="11" Margin="14,8" TextWrapping="Wrap" />
                     <ListBox Classes="navList" ItemsSource="{Binding Transcription.Bookmarks}"
-                             DoubleTapped="OnBookmarksDoubleTapped" IsVisible="{Binding Transcription.HasBookmarks}">
+                             Tapped="OnBookmarksTapped" DoubleTapped="OnBookmarksDoubleTapped" IsVisible="{Binding Transcription.HasBookmarks}">
                       <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel /></ItemsPanelTemplate></ListBox.ItemsPanel>
                       <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="content:SuggestionItem">
                           <Grid ColumnDefinitions="Auto,*" Background="Transparent"
-                                ToolTip.Tip="Double-click to send live · right-click for more options">
+                                ToolTip.Tip="Click to open its chapter · double-click to send live · right-click for more options">
                             <Grid.ContextMenu>
                               <ContextMenu>
                                 <MenuItem Header="Send to Live" Click="OnSendBookmarkToLiveMenu" />
@@ -401,7 +401,7 @@
                                 <TextBlock Text="&#9733;" FontSize="11" Foreground="#F59E0B"
                                            HorizontalAlignment="Center" VerticalAlignment="Center" />
                               </Border>
-                              <Border Background="#22C55E" CornerRadius="5" Width="22" Height="22"
+                              <Border Background="#F43F5E" CornerRadius="5" Width="22" Height="22"
                                       VerticalAlignment="Center" IsVisible="{Binding IsLive}">
                                 <Ellipse Width="6" Height="6" Fill="White"
                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
@@ -409,9 +409,9 @@
                             </Panel>
                             <StackPanel Grid.Column="1" Spacing="0" VerticalAlignment="Center">
                               <StackPanel Orientation="Horizontal" Spacing="5">
-                                <TextBlock Text="{Binding Title}" Foreground="#E6E9EE" FontSize="13"
+                                <TextBlock Text="{Binding ReferenceLabel}" Foreground="#E6E9EE" FontSize="13"
                                            TextTrimming="CharacterEllipsis" MaxLines="1" />
-                                <Border Background="#22C55E" CornerRadius="3" Padding="4,1"
+                                <Border Background="#F43F5E" CornerRadius="3" Padding="4,1"
                                         VerticalAlignment="Center" IsVisible="{Binding IsLive}">
                                   <TextBlock Text="LIVE" Foreground="White" FontSize="7" FontWeight="Bold" />
                                 </Border>
@@ -433,8 +433,19 @@
                 <Border DockPanel.Dock="Top" Classes="sectionHeader" BorderBrush="#2A303C" BorderThickness="0,0,0,1"
                         ClipToBounds="True">
                   <Grid ColumnDefinitions="*,Auto">
-                    <TextBlock Grid.Column="0" Classes="sectionLabel" Text="COMPARE"
-                               Foreground="#A78BFA" TextTrimming="CharacterEllipsis" />
+                    <ToggleButton Grid.Column="0" IsChecked="{Binding IsCompareOpen, Mode=TwoWay}"
+                                  Background="Transparent" BorderThickness="0" Padding="0" Focusable="False"
+                                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Left" Cursor="Hand"
+                                  ToolTip.Tip="Show or hide the translations">
+                      <StackPanel Orientation="Horizontal" Spacing="4">
+                        <icons:MaterialIcon Kind="ChevronDown" Width="14" Height="14" Foreground="#A78BFA"
+                                            IsVisible="{Binding IsCompareOpen}" />
+                        <icons:MaterialIcon Kind="ChevronRight" Width="14" Height="14" Foreground="#A78BFA"
+                                            IsVisible="{Binding !IsCompareOpen}" />
+                        <TextBlock Classes="sectionLabel" Text="COMPARE"
+                                   Foreground="#A78BFA" TextTrimming="CharacterEllipsis" />
+                      </StackPanel>
+                    </ToggleButton>
                     <Button Grid.Column="1" Classes="hdrIcon" Padding="4,2"
                             ToolTip.Tip="Choose up to 2 translations">
                       <icons:MaterialIcon Kind="Cog" Width="14" Height="14" Foreground="#8A92A0" />
@@ -459,10 +470,10 @@
                     </Button>
                   </Grid>
                 </Border>
-                <ScrollViewer Padding="8"
+                <ScrollViewer IsVisible="{Binding IsCompareOpen}" MaxHeight="280"
                               VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled">
-                  <Panel>
+                  <Panel Margin="8,8,8,10">
                     <ItemsControl ItemsSource="{Binding CompareCards}" IsVisible="{Binding HasCompareCards}">
                       <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
@@ -492,6 +503,100 @@
                       <TextBlock Text="Put a verse live, then use the cog to pick up to 2 translations."
                                  Foreground="#4B515C" FontSize="11" TextWrapping="Wrap" LineHeight="16" />
                     </StackPanel>
+                  </Panel>
+                </ScrollViewer>
+              </DockPanel>
+            </Border>
+
+            <Border Grid.Row="4" Background="#14181F" ClipToBounds="True">
+              <DockPanel>
+                <Border DockPanel.Dock="Top" Classes="sectionHeader" BorderBrush="#2A303C" BorderThickness="0,0,0,1">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBlock Grid.Column="0" Classes="sectionLabel" Text="WORDS" Foreground="#38BDF8" />
+                    <TextBlock Grid.Column="1" Text="Hebrew &amp; Greek · STEP Bible" FontSize="9.5" Foreground="#5B626E"
+                               VerticalAlignment="Center" IsVisible="{Binding !IsWordLive}" />
+                    <Button Grid.Column="1" Content="Hide word" Command="{Binding HideWord}" IsVisible="{Binding IsWordLive}"
+                            FontSize="10.5" Padding="8,2" Background="#1E3A4C" Foreground="#E6E9EE" CornerRadius="4"
+                            ToolTip.Tip="Take the word strip off the screen; the verse stays" />
+                  </Grid>
+                </Border>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                  <Panel Margin="8,8,8,12">
+                    <ItemsControl ItemsSource="{Binding WordStudy.Words}" IsVisible="{Binding WordStudy.HasWords}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="op:WordChoice">
+                          <Border Classes.live="{Binding IsLive}" Background="#181C24" BorderBrush="#2A303C"
+                                  BorderThickness="1" CornerRadius="6" Margin="0,0,0,4" Cursor="Hand" ClipToBounds="True"
+                                  DoubleTapped="OnVerseWordDoubleTapped"
+                                  ToolTip.ShowDelay="300">
+                            <Border.Styles>
+                              <Style Selector="Border.live">
+                                <Setter Property="Background" Value="#14283A" />
+                                <Setter Property="BorderBrush" Value="#38BDF8" />
+                              </Style>
+                            </Border.Styles>
+                            <ToolTip.Tip>
+                              <StackPanel MaxWidth="440" Spacing="4">
+                                <TextBlock Text="{Binding Verse.Entry.Lemma, FallbackValue=''}" FontSize="18" />
+                                <TextBlock Text="{Binding Verse.Entry.Meaning, FallbackValue='No dictionary entry for this word.'}"
+                                           TextWrapping="Wrap" FontSize="12" LineHeight="17" MaxLines="30"
+                                           TextTrimming="CharacterEllipsis" />
+                                <TextBlock Text="Double-click to show it under the verse, or open Meanings to pick the meaning it shows."
+                                           FontSize="10.5" Foreground="#8A92A0" TextWrapping="Wrap" />
+                              </StackPanel>
+                            </ToolTip.Tip>
+                            <DockPanel>
+                              <Border DockPanel.Dock="Left" Width="4" Background="#38BDF8" IsVisible="{Binding IsLive}" />
+                              <StackPanel Spacing="2" Margin="8,5">
+                                <Grid ColumnDefinitions="*,Auto">
+                                  <TextBlock Grid.Column="0" Text="{Binding English}" Foreground="#E6E9EE" FontSize="12"
+                                             FontWeight="SemiBold" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                  <TextBlock Grid.Column="1" Text="{Binding Word.Original}" Foreground="#38BDF8" FontSize="15"
+                                             Margin="8,0,0,0" MaxWidth="120" TextTrimming="CharacterEllipsis"
+                                             VerticalAlignment="Center" />
+                                </Grid>
+                                <TextBlock Text="{Binding Literal, StringFormat='word for word: {0}'}" IsVisible="{Binding HasLiteral}"
+                                           Foreground="#6E7682" FontSize="10.5" TextWrapping="Wrap" />
+                                <Grid ColumnDefinitions="*,Auto">
+                                  <TextBlock Grid.Column="0" TextTrimming="CharacterEllipsis" FontSize="11" VerticalAlignment="Center">
+                                    <Run Text="{Binding Word.Transliteration, Mode=OneWay}" Foreground="#A0A7B3" FontStyle="Italic" />
+                                    <Run Text="  " />
+                                    <Run Text="{Binding Verse.Entry.Gloss, Mode=OneWay, FallbackValue=''}" Foreground="#6E7682" />
+                                  </TextBlock>
+                                  <ToggleButton Grid.Column="1" IsChecked="{Binding ShowMeanings}" Padding="6,1" FontSize="10.5"
+                                                Background="Transparent" Foreground="#8A92A0" Content="Meanings"
+                                                ToolTip.Tip="Pick which meaning goes on the screen" />
+                                </Grid>
+                                <ItemsControl ItemsSource="{Binding Meanings}" IsVisible="{Binding ShowMeanings}" Margin="0,2,0,0">
+                                  <ItemsControl.ItemTemplate>
+                                    <DataTemplate x:DataType="op:MeaningChoice">
+                                      <Button Classes.live="{Binding IsLive}" Tag="{Binding $parent[ItemsControl].DataContext}"
+                                              Click="OnWordMeaningClick" HorizontalAlignment="Stretch"
+                                              HorizontalContentAlignment="Left" Padding="8,3" Margin="0,1"
+                                              CornerRadius="12" BorderThickness="1" BorderBrush="Transparent"
+                                              Background="#1F2430" Foreground="#C9CED6" FontSize="11"
+                                              ToolTip.Tip="Show this meaning under the verse">
+                                        <Button.Styles>
+                                          <Style Selector="Button.live">
+                                            <Setter Property="BorderBrush" Value="#38BDF8" />
+                                            <Setter Property="Background" Value="#14283A" />
+                                            <Setter Property="Foreground" Value="#E6E9EE" />
+                                          </Style>
+                                        </Button.Styles>
+                                        <TextBlock Text="{Binding Text}" TextWrapping="Wrap" />
+                                      </Button>
+                                    </DataTemplate>
+                                  </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                              </StackPanel>
+                            </DockPanel>
+                          </Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <TextBlock Text="{Binding WordStudy.Status}" IsVisible="{Binding !WordStudy.HasWords}"
+                               Foreground="#6E7682" FontSize="11" TextWrapping="Wrap" LineHeight="16"
+                               VerticalAlignment="Center" />
                   </Panel>
                 </ScrollViewer>
               </DockPanel>
@@ -566,7 +671,7 @@
           </ScrollViewer>
 
           <!-- Songs mode: library on top, this Sunday's setlist below. Each pane scrolls on its own. -->
-          <Grid IsVisible="{Binding IsSongsMode}" RowDefinitions="*,8,0.72*">
+          <Grid IsVisible="{Binding IsSongsMode}" RowDefinitions="*,8,Auto">
             <Border Grid.Row="0" Background="#12151C">
               <DockPanel>
                 <Border DockPanel.Dock="Top" Background="#2A2110" Padding="12,8"
@@ -587,6 +692,7 @@
                   <ListBox x:Name="LibraryListBox" Classes="navList libraryList"
                            ItemsSource="{Binding LibrarySongs}" SelectedItem="{Binding SelectedLibrarySong}"
                            DoubleTapped="OnLibrarySongDoubleTapped" IsVisible="{Binding HasLibrarySongs}"
+                           SelectionChanged="OnLibrarySelectionChanged"
                            ScrollViewer.VerticalScrollBarVisibility="Auto"
                            ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <ListBox.ItemsPanel>
@@ -624,7 +730,8 @@
               </DockPanel>
             </Border>
 
-            <Border Grid.Row="2" Background="#16141F" BorderBrush="#7C6CF6" BorderThickness="0,2,0,0">
+            <Border Grid.Row="2" Background="#16141F" BorderBrush="#7C6CF6" BorderThickness="0,2,0,0"
+                    MaxHeight="300">
               <DockPanel>
                 <Border DockPanel.Dock="Top" Background="#1E1A32" Padding="12,8"
                         BorderBrush="#A78BFA" BorderThickness="0,0,0,2">
@@ -780,7 +887,7 @@
             <DockPanel>
               <Border DockPanel.Dock="Top" Background="#1B202A" BorderBrush="#2A303C" BorderThickness="0,0,0,1"
                       IsVisible="{Binding !IsNotesMode}">
-                <Grid ColumnDefinitions="*,Auto">
+                <Grid ColumnDefinitions="Auto,*">
                 <StackPanel Orientation="Horizontal" Spacing="0">
                   <!-- Shared content tab: "Scripture" (reference lookups) in Bible mode, "Library" in Songs mode -->
                   <Panel>
@@ -878,45 +985,75 @@
                             IsVisible="{Binding IsSongsTab}" />
                   </Panel>
                 </StackPanel>
-                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8"
-                            VerticalAlignment="Center" Margin="8,0,12,0"
-                            IsVisible="{Binding ShowNowSingingToolbar}">
-                  <Border Background="#3B1D3A" BorderBrush="#F472B6" BorderThickness="1"
-                          CornerRadius="10" Padding="10,3"
-                          MaxWidth="{x:Static svc:OperatorWorkspaceChrome.NowSingingTitleBubbleMaxWidth}">
-                    <TextBlock Text="{Binding NowSingingTitle}" Foreground="#F9A8D4"
-                               FontSize="12" FontWeight="SemiBold"
-                               TextTrimming="CharacterEllipsis" MaxLines="1"
-                               VerticalAlignment="Center"
-                               ToolTip.Tip="{Binding NowSingingTitle}" />
-                  </Border>
-                  <TextBlock Text="{Binding FollowStatus}" Foreground="#F59E0B" FontSize="11"
-                             FontWeight="SemiBold" VerticalAlignment="Center" IsVisible="{Binding IsFollowOn}" />
-                  <ToggleButton IsChecked="{Binding IsFollowOn, Mode=OneWay}" Command="{Binding ToggleFollowCommand}"
-                                FontSize="12" Padding="11,5" CornerRadius="6"
-                                ToolTip.Tip="Lyric Follow (Assist): listens and suggests the slide being sung from THIS song only. You still press send. Requires the mic on.">
-                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                      <Ellipse Width="8" Height="8" VerticalAlignment="Center" Fill="#F59E0B"
-                               IsVisible="{Binding IsFollowOn}" />
-                      <TextBlock Text="Follow" VerticalAlignment="Center" />
+                <Grid Grid.Column="1" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="12"
+                      VerticalAlignment="Center" Margin="12,0,12,0"
+                      IsVisible="{Binding ShowNowSingingToolbar}">
+                  <TextBlock Grid.Column="0" Text="{Binding NowSingingTitle}" Foreground="#F9A8D4"
+                             FontSize="13" FontWeight="SemiBold" HorizontalAlignment="Right"
+                             TextTrimming="CharacterEllipsis" MaxLines="1" VerticalAlignment="Center"
+                             MaxWidth="{x:Static svc:OperatorWorkspaceChrome.NowSingingTitleBubbleMaxWidth}"
+                             ToolTip.Tip="{Binding NowSingingTitle}" />
+                  <TextBlock Grid.Column="1" Text="{Binding FollowStatus}" Foreground="#F59E0B" FontSize="11"
+                             FontWeight="SemiBold" VerticalAlignment="Center" IsVisible="{Binding IsFollowOn}"
+                             MaxWidth="190" TextTrimming="CharacterEllipsis" ToolTip.Tip="{Binding FollowStatus}" />
+                  <Border Grid.Column="2" Background="#171A22" BorderBrush="#2A303C" BorderThickness="1" CornerRadius="7"
+                          Height="30" VerticalAlignment="Center">
+                    <Border.Styles>
+                      <Style Selector="ToggleButton.bar, Button.bar">
+                        <Setter Property="Background" Value="Transparent" />
+                        <Setter Property="BorderThickness" Value="0" />
+                        <Setter Property="CornerRadius" Value="0" />
+                        <Setter Property="Padding" Value="11,0" />
+                        <Setter Property="Height" Value="28" />
+                        <Setter Property="FontSize" Value="12" />
+                        <Setter Property="Foreground" Value="#C9CED6" />
+                        <Setter Property="VerticalContentAlignment" Value="Center" />
+                      </Style>
+                      <Style Selector="ToggleButton.bar:checked /template/ ContentPresenter#PART_ContentPresenter">
+                        <Setter Property="Background" Value="#2A2112" />
+                        <Setter Property="Foreground" Value="#F59E0B" />
+                      </Style>
+                      <Style Selector="Border.divider">
+                        <Setter Property="Width" Value="1" />
+                        <Setter Property="Background" Value="#2A303C" />
+                        <Setter Property="Margin" Value="0,6" />
+                      </Style>
+                    </Border.Styles>
+                    <StackPanel Orientation="Horizontal">
+                      <ToggleButton Classes="bar" IsChecked="{Binding IsFollowOn, Mode=OneWay}" Command="{Binding ToggleFollowCommand}"
+                                    ToolTip.Tip="Lyric Follow (Assist): listens and suggests the slide being sung from THIS song only. You still press send. Requires the mic on.">
+                        <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                          <Ellipse Width="7" Height="7" VerticalAlignment="Center" Fill="#F59E0B"
+                                   IsVisible="{Binding IsFollowOn}" />
+                          <TextBlock Text="Follow" VerticalAlignment="Center" />
+                        </StackPanel>
+                      </ToggleButton>
+                      <Border Classes="divider" />
+                      <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="10,0,4,0"
+                                  ToolTip.Tip="How many lyric lines per slide (0 = auto-fit to theme)">
+                        <TextBlock Text="Lines" Foreground="#959DAB" FontSize="12" VerticalAlignment="Center" />
+                        <ComboBox ItemsSource="{Binding LinesPerSlideOptions}" SelectedItem="{Binding NowSingingLinesPerSlide}"
+                                  FontSize="12" MinWidth="56" MinHeight="24" Height="24" Padding="8,0"
+                                  Background="Transparent" BorderThickness="0" VerticalAlignment="Center" />
+                      </StackPanel>
+                      <Border Classes="divider" />
+                      <Button Classes="bar" Click="OnAddNowSingingSlide" ToolTip.Tip="Add a new slide to this song">
+                        <TextBlock Text="+ Slide" VerticalAlignment="Center" />
+                      </Button>
+                      <Border Classes="divider" />
+                      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="11,0"
+                                  ToolTip.Tip="Resize the slide cards">
+                        <TextBlock Text="A" Foreground="#6E7682" FontSize="11" VerticalAlignment="Center" />
+                        <Panel Height="28" Width="80" VerticalAlignment="Center">
+                          <Slider Minimum="0.7" Maximum="2.2" Value="{Binding SlideScale}"
+                                  Height="32" Margin="0,-2" VerticalAlignment="Center"
+                                  RenderTransform="translate(0px, -4px)" />
+                        </Panel>
+                        <TextBlock Text="A" Foreground="#C9CED6" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                      </StackPanel>
                     </StackPanel>
-                  </ToggleButton>
-                  <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center"
-                              ToolTip.Tip="How many lyric lines per slide (0 = auto-fit to theme)">
-                    <TextBlock Text="Lines" Foreground="#959DAB" FontSize="11" VerticalAlignment="Center" />
-                    <ComboBox ItemsSource="{Binding LinesPerSlideOptions}" SelectedItem="{Binding NowSingingLinesPerSlide}"
-                              FontSize="12" MinWidth="64" VerticalAlignment="Center" />
-                  </StackPanel>
-                  <Button Content="+" FontSize="16" FontWeight="Bold" Padding="11,4" CornerRadius="6"
-                          Background="#262446" Foreground="#C4B5FD" Click="OnAddNowSingingSlide"
-                          ToolTip.Tip="Add a new slide to this song" />
-                  <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
-                    <TextBlock Text="A" Foreground="#6E7682" FontSize="11" VerticalAlignment="Center" />
-                    <Slider Width="90" Minimum="0.7" Maximum="2.2" Value="{Binding SlideScale}"
-                            VerticalAlignment="Center" ToolTip.Tip="Resize the slide cards" />
-                    <TextBlock Text="A" Foreground="#ECEEF2" FontSize="16" FontWeight="Bold" VerticalAlignment="Center" />
-                  </StackPanel>
-                </StackPanel>
+                  </Border>
+                </Grid>
                 </Grid>
               </Border>
 
@@ -965,6 +1102,8 @@
                           <Border.ContextMenu>
                             <ContextMenu>
                               <MenuItem Header="Send to Live" Click="OnSendContentToLiveMenu" />
+                              <MenuItem Header="Copy Text" Click="OnCopyScriptureTextMenu"
+                                        IsVisible="{Binding IsScripture}" />
                               <MenuItem Header="Bookmark Verse" Click="OnBookmarkScriptureMenu"
                                         IsVisible="{Binding IsScripture}" />
                               <MenuItem Header="Show Full Chapter" Click="OnShowFullChapterFromContent"
@@ -973,10 +1112,12 @@
                           </Border.ContextMenu>
                           <StackPanel>
                             <!-- 16:9 slide preview of the verse text -->
-                            <Border Height="118" Background="#000000" Padding="14">
-                              <TextBlock Text="{Binding Body}" Foreground="#F4F6FA" FontWeight="SemiBold" FontSize="13"
-                                         TextWrapping="Wrap" MaxLines="6" TextTrimming="CharacterEllipsis"
-                                         HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" />
+                            <Border Height="118" Background="#000000" Padding="0,10">
+                              <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
+                                <TextBlock Text="{Binding Body}" Foreground="#F4F6FA" FontWeight="SemiBold" FontSize="13"
+                                           TextWrapping="Wrap" Width="{Binding CardWidth}" Padding="14,0"
+                                           TextAlignment="Center" />
+                              </Viewbox>
                             </Border>
                             <!-- ProPresenter-style label bar: reference + translation/type -->
                             <Border Background="#7C6CF6" Padding="9,5">
@@ -992,9 +1133,9 @@
                         </Border>
                         <!-- Live ring: shows which scripture card is currently on output -->
                         <Border IsVisible="{Binding IsLive}" IsHitTestVisible="False"
-                                BorderBrush="#22C55E" BorderThickness="3" CornerRadius="8" />
+                                BorderBrush="#F43F5E" BorderThickness="3" CornerRadius="8" />
                         <Border IsVisible="{Binding IsLive}" IsHitTestVisible="False"
-                                Background="#22C55E" CornerRadius="6" Padding="6,2"
+                                Background="#F43F5E" CornerRadius="6" Padding="6,2"
                                 HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6">
                           <StackPanel Orientation="Horizontal" Spacing="4">
                             <Ellipse Width="7" Height="7" Fill="White" VerticalAlignment="Center" />
@@ -1015,7 +1156,7 @@
                           </StackPanel>
                         </Border>
                         <!-- Range: same 22×22 rounded chip as the bookmark star, sky so it is not
-                             amber (bookmark), green (LIVE), or purple (selected). -->
+                             amber (bookmark), red (LIVE), or purple (selected). -->
                         <Border IsVisible="{Binding IsRangeSelected}" IsHitTestVisible="False"
                                 BorderBrush="#38BDF8" BorderThickness="3" CornerRadius="8" />
                         <Border IsVisible="{Binding IsRangeSelected}" IsHitTestVisible="False"
@@ -1044,6 +1185,7 @@
                              SelectedItem="{Binding SelectedNowSingingSlide}"
                              DoubleTapped="OnNowSingingSlideDoubleTapped"
                              KeyDown="OnNowSingingKeyDown"
+                             SizeChanged="OnNowSingingListSizeChanged"
                              IsVisible="{Binding HasNowSinging}"
                              Background="Transparent" BorderThickness="0" Padding="8,10"
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
@@ -1082,6 +1224,8 @@
                                 <MenuFlyout>
                                   <MenuItem Header="Send to live" Click="OnSlideSendLiveMenu" />
                                   <MenuItem Header="Add slide after this…" Click="OnAddSlideAfterMenu" />
+                                  <MenuItem Header="Duplicate section" Click="OnDuplicateSectionMenu" />
+                                  <MenuItem Header="Delete section" Click="OnDeleteSectionMenu" />
                                   <Separator />
                                   <MenuItem Header="Quick edit slide…" Click="OnQuickEditSlideMenu" />
                                   <MenuItem Header="Full edit song…" Click="OnFullEditSongMenu" />
@@ -1089,11 +1233,11 @@
                               </Border.ContextFlyout>
                               <StackPanel>
                                 <!-- 16:9 slide preview -->
-                                <Border Height="{Binding PreviewHeight}"
+                                <Border MinHeight="{Binding PreviewHeight}"
                                         Background="#000000" Padding="12">
                                   <TextBlock Text="{Binding Text}" Foreground="#F4F6FA" FontWeight="SemiBold"
                                              FontSize="{Binding TextSize}"
-                                             TextWrapping="Wrap" MaxLines="6" TextTrimming="CharacterEllipsis"
+                                             TextWrapping="Wrap"
                                              HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" />
                                 </Border>
                                 <!-- ProPresenter-style label bar (blue=verse, magenta=chorus) -->
@@ -1104,7 +1248,7 @@
                                 </Border>
                               </StackPanel>
                             </Border>
-                            <!-- Follow ring: lyric-follow's current suggestion (amber, distinct from live green) -->
+                            <!-- Follow ring: lyric-follow's current suggestion (amber, distinct from live red) -->
                             <Border IsVisible="{Binding IsSuggested}" IsHitTestVisible="False"
                                     BorderBrush="#F59E0B" BorderThickness="3" CornerRadius="8" />
                             <Border IsVisible="{Binding IsSuggested}" IsHitTestVisible="False"
@@ -1114,9 +1258,9 @@
                             </Border>
                             <!-- Live ring: shows which slide is currently on output -->
                             <Border IsVisible="{Binding IsLive}" IsHitTestVisible="False"
-                                    BorderBrush="#22C55E" BorderThickness="3" CornerRadius="8" />
+                                    BorderBrush="#F43F5E" BorderThickness="3" CornerRadius="8" />
                             <Border IsVisible="{Binding IsLive}" IsHitTestVisible="False"
-                                    Background="#22C55E" CornerRadius="6" Padding="6,2"
+                                    Background="#F43F5E" CornerRadius="6" Padding="6,2"
                                     HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6">
                               <StackPanel Orientation="Horizontal" Spacing="4">
                                 <Ellipse Width="7" Height="7" Fill="White" VerticalAlignment="Center" />
@@ -1207,7 +1351,7 @@
                               <TextBlock Text="{Binding Icon}" FontSize="12" FontWeight="Bold" Foreground="#A78BFA"
                                          HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
-                            <Border Background="#22C55E" CornerRadius="6" Width="28" Height="28"
+                            <Border Background="#F43F5E" CornerRadius="6" Width="28" Height="28"
                                     VerticalAlignment="Center" IsVisible="{Binding IsLive}">
                               <StackPanel Orientation="Horizontal" Spacing="3" HorizontalAlignment="Center" VerticalAlignment="Center">
                                 <Ellipse Width="6" Height="6" Fill="White" VerticalAlignment="Center" />
@@ -1218,7 +1362,7 @@
                             <StackPanel Orientation="Horizontal" Spacing="6">
                               <TextBlock Text="{Binding Title}" Foreground="#ECEEF2" FontSize="13" FontWeight="Medium"
                                          TextTrimming="CharacterEllipsis" MaxLines="1" />
-                              <Border Background="#22C55E" CornerRadius="4" Padding="5,1"
+                              <Border Background="#F43F5E" CornerRadius="4" Padding="5,1"
                                       VerticalAlignment="Center" IsVisible="{Binding IsLive}">
                                 <TextBlock Text="LIVE" Foreground="White" FontSize="8" FontWeight="Bold" />
                               </Border>
@@ -1294,6 +1438,8 @@
                             <Border.ContextMenu>
                               <ContextMenu>
                                 <MenuItem Header="Send to Live" Click="OnSendContentToLiveMenu" />
+                                <MenuItem Header="Copy Text" Click="OnCopyScriptureTextMenu"
+                                          IsVisible="{Binding IsScripture}" />
                                 <MenuItem Header="Bookmark Verse" Click="OnBookmarkScriptureMenu"
                                           IsVisible="{Binding IsScripture}" />
                                 <MenuItem Header="Show Full Chapter" Click="OnShowFullChapterFromContent"
@@ -1302,10 +1448,12 @@
                             </Border.ContextMenu>
                             <StackPanel>
                               <!-- 16:9 slide preview -->
-                              <Border Height="118" CornerRadius="8,8,0,0" ClipToBounds="True" Background="#05070B" Padding="12">
-                                <TextBlock Text="{Binding Body}" Foreground="#EEF1F6" FontSize="11"
-                                           TextWrapping="Wrap" MaxLines="6" TextTrimming="CharacterEllipsis"
-                                           HorizontalAlignment="Center" VerticalAlignment="Center" TextAlignment="Center" />
+                              <Border Height="118" CornerRadius="8,8,0,0" ClipToBounds="True" Background="#05070B" Padding="0,10">
+                                <Viewbox Stretch="Uniform" StretchDirection="DownOnly">
+                                  <TextBlock Text="{Binding Body}" Foreground="#EEF1F6" FontSize="11"
+                                             TextWrapping="Wrap" Width="{Binding CardWidth}" Padding="12,0"
+                                             TextAlignment="Center" />
+                                </Viewbox>
                               </Border>
                               <!-- caption -->
                               <Grid ColumnDefinitions="*,Auto" Margin="10,7,10,9">
@@ -1320,9 +1468,9 @@
                           </Border>
                           <!-- Live ring: shows which scripture card is currently on output -->
                           <Border IsVisible="{Binding IsLive}" IsHitTestVisible="False"
-                                  BorderBrush="#22C55E" BorderThickness="3" CornerRadius="10" />
+                                  BorderBrush="#F43F5E" BorderThickness="3" CornerRadius="10" />
                           <Border IsVisible="{Binding IsLive}" IsHitTestVisible="False"
-                                  Background="#22C55E" CornerRadius="6" Padding="6,2"
+                                  Background="#F43F5E" CornerRadius="6" Padding="6,2"
                                   HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6">
                             <StackPanel Orientation="Horizontal" Spacing="4">
                               <Ellipse Width="7" Height="7" Fill="White" VerticalAlignment="Center" />
@@ -1379,6 +1527,8 @@
                             <Border.ContextMenu>
                               <ContextMenu>
                                 <MenuItem Header="Send to Live" Click="OnSendContentToLiveMenu" />
+                                <MenuItem Header="Copy Text" Click="OnCopyScriptureTextMenu"
+                                          IsVisible="{Binding IsScripture}" />
                                 <MenuItem Header="Bookmark Verse" Click="OnBookmarkScriptureMenu"
                                           IsVisible="{Binding IsScripture}" />
                                 <MenuItem Header="Show Full Chapter" Click="OnShowFullChapterFromContent"
@@ -1523,7 +1673,7 @@
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                              ScrollViewer.VerticalScrollBarVisibility="Auto">
                       <ListBox.ItemsPanel>
-                        <ItemsPanelTemplate><UniformGrid Columns="3" /></ItemsPanelTemplate>
+                        <ItemsPanelTemplate><UniformGrid Columns="3" VerticalAlignment="Top" /></ItemsPanelTemplate>
                       </ListBox.ItemsPanel>
                       <ListBox.Styles>
                         <Style Selector="ListBoxItem">
@@ -1552,10 +1702,9 @@
                                 </MenuFlyout>
                               </Border.ContextFlyout>
                               <StackPanel>
-                                <Border Height="116" Background="#000000" Padding="12">
+                                <Border MinHeight="116" Background="#000000" Padding="12">
                                   <TextBlock Text="{Binding Body}" Foreground="#F4F6FA" FontWeight="SemiBold"
-                                             FontSize="11" TextWrapping="Wrap" MaxLines="6"
-                                             TextTrimming="CharacterEllipsis" HorizontalAlignment="Center"
+                                             FontSize="11" TextWrapping="Wrap" HorizontalAlignment="Center"
                                              VerticalAlignment="Center" TextAlignment="Center" />
                                 </Border>
                                 <Border Background="#7C6CF6" Padding="9,4">
@@ -1565,9 +1714,9 @@
                               </StackPanel>
                             </Border>
                             <Border IsVisible="{Binding IsLive}" IsHitTestVisible="False"
-                                    BorderBrush="#22C55E" BorderThickness="3" CornerRadius="8" />
+                                    BorderBrush="#F43F5E" BorderThickness="3" CornerRadius="8" />
                             <Border IsVisible="{Binding IsLive}" IsHitTestVisible="False"
-                                    Background="#22C55E" CornerRadius="6" Padding="6,2"
+                                    Background="#F43F5E" CornerRadius="6" Padding="6,2"
                                     HorizontalAlignment="Left" VerticalAlignment="Top" Margin="6">
                               <StackPanel Orientation="Horizontal" Spacing="4">
                                 <Ellipse Width="7" Height="7" Fill="White" VerticalAlignment="Center" />
@@ -1727,15 +1876,15 @@
           </Grid.RowDefinitions>
 
           <!-- PROGRAM: the same compact 16:9 monitor in every mode (the Bible-mode shape). -->
-          <Border Grid.Row="0" CornerRadius="10" BorderBrush="#22C55E" BorderThickness="2" Background="#14181F"
+          <Border Grid.Row="0" CornerRadius="10" BorderBrush="#F43F5E" BorderThickness="2" Background="#14181F"
                   VerticalAlignment="Top">
           <Border CornerRadius="8" ClipToBounds="True">
           <Grid RowDefinitions="Auto,Auto,Auto">
             <Border Grid.Row="0" Background="#1B202A" Padding="10,7" BorderBrush="#2A303C" BorderThickness="0,0,0,1"
                     ClipToBounds="True">
               <Grid ColumnDefinitions="Auto,Auto,*,Auto">
-                <TextBlock Classes="section" Text="PROGRAM" Foreground="#22C55E" FontSize="11" VerticalAlignment="Center" />
-                <Border Grid.Column="1" Background="#22C55E" CornerRadius="4" Padding="8,2" Margin="8,0,0,0"
+                <TextBlock Classes="section" Text="PROGRAM" Foreground="#F43F5E" FontSize="11" VerticalAlignment="Center" />
+                <Border Grid.Column="1" Background="#F43F5E" CornerRadius="4" Padding="8,2" Margin="8,0,0,0"
                         VerticalAlignment="Center" IsVisible="{Binding IsLive}">
                   <TextBlock Text="ON AIR" Foreground="White" FontSize="9" FontWeight="Bold" />
                 </Border>
@@ -1762,9 +1911,18 @@
                         Padding="12,6" ToolTip.Tip="Previous page (Left arrow)">
                   <Path Data="M 11,2 L 4,8 L 11,14 Z" />
                 </Button>
-                <Button Grid.Column="1" Classes="danger" Content="Blank" Command="{Binding BlankCommand}"
-                        HorizontalAlignment="Center" Margin="8,0" FontSize="12" Padding="22,6"
-                        ToolTip.Tip="Clear the screen to black (Esc)" />
+                <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="8,0">
+                  <Button Classes="queueBtn" Content="Clear text" Command="{Binding ClearTextCommand}"
+                          FontSize="12" Padding="22,6"
+                          ToolTip.Tip="Remove the words but keep the background playing (F2). Esc blanks to black." />
+                  <Button Classes="queueBtn" Content="Timer" Click="OnPreServiceClicked"
+                          FontSize="12" Padding="16,6"
+                          ToolTip.Tip="Put a countdown (prayer, service start) or a clock on the screens" />
+                  <Button Classes="queueBtn" Content="Stop timer" Command="{Binding StopTimerCommand}"
+                          IsVisible="{Binding IsTimerLive}" FontSize="12" Padding="16,6"
+                          Foreground="#F43F5E"
+                          ToolTip.Tip="Take the timer off the screens, keep the background (F2)" />
+                </StackPanel>
                 <Button Grid.Column="2" Classes="queueBtn iconBtn" Click="OnPageForward"
                         Padding="12,6" ToolTip.Tip="Next page (Right arrow)">
                   <Path Data="M 3,2 L 10,8 L 3,14 Z" />
@@ -1985,7 +2143,7 @@
           <Border Background="#232932" CornerRadius="8" Padding="8,3">
             <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" IsVisible="{Binding IsLive}">
-                <Ellipse Width="7" Height="7" Fill="#22C55E" VerticalAlignment="Center" />
+                <Ellipse Width="7" Height="7" Fill="#F43F5E" VerticalAlignment="Center" />
                 <TextBlock Text="LIVE" Foreground="#FFFFFF" FontSize="11" FontWeight="Bold" VerticalAlignment="Center" />
               </StackPanel>
               <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" IsVisible="{Binding !IsLive}">

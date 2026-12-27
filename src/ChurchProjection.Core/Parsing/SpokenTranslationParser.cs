@@ -27,6 +27,8 @@ public static class SpokenTranslationParser
         new("KJV",  "King James Version",     Strictness.Distinctive, ["kjv", "king james"]),
         new("NIV",  "New International Version", Strictness.Distinctive, ["niv", "new international"]),
         new("NLT",  "New Living Translation",  Strictness.Distinctive, ["nlt", "new living"]),
+        new("AMPC", "Amplified Bible, Classic Edition", Strictness.Acronym, ["ampc"]),
+        new("AMPC", "Amplified Bible, Classic Edition", Strictness.Distinctive, ["amplified classic"]),
         new("AMP",  "Amplified Bible",         Strictness.Distinctive, ["amp", "amplified"]),
         new("CSB",  "Christian Standard Bible", Strictness.Distinctive, ["csb", "christian standard"]),
         new("BSB",  "Berean Standard Bible",   Strictness.Distinctive, ["bsb", "berean"]),
@@ -66,8 +68,9 @@ public static class SpokenTranslationParser
                     Strictness.Acronym => true,
                     // Distinctive names ("king james") need any hint that a translation is meant.
                     Strictness.Distinctive => hasRequestVerb || hasPreposition || hasModifier,
-                    // Common-word names ("the message") need an explicit request, not a passing mention.
-                    Strictness.Ambiguous => hasModifier || (hasRequestVerb && hasPreposition),
+                    // Common-word names need the ask right against them ("in the message", "message
+                    // version"); cue words scattered through a sermon sentence don't count.
+                    Strictness.Ambiguous => Modifier.IsMatch(alias) || IsAskedFor(normalized, alias),
                     _ => false,
                 };
 
@@ -77,6 +80,10 @@ public static class SpokenTranslationParser
 
         return null;
     }
+
+    private static bool IsAskedFor(string normalized, string alias)
+        => ContainsPhrase(normalized, "in " + alias) || ContainsPhrase(normalized, "from " + alias)
+           || Regex.IsMatch(normalized, $@" {Regex.Escape(alias)} (version|translation|bible) ");
 
     // Whole-phrase containment on the normalized, space-padded text so "niv" doesn't hit "deniving".
     private static bool ContainsPhrase(string normalized, string phrase)

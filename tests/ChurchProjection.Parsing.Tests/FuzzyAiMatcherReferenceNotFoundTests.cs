@@ -93,6 +93,8 @@ public class FuzzyAiMatcherReferenceNotFoundTests
             => throw new NotImplementedException();
         public Task<ScripturePassage?> GetOrFetchScriptureAsync(ScriptureReference reference, string translation = "BSB", CancellationToken cancellationToken = default)
             => throw new NotImplementedException();
+        public Task<List<ScripturePassage>> GetAllVersesAsync(string translation, CancellationToken cancellationToken = default)
+            => Task.FromResult(new List<ScripturePassage>());
         public Task<List<Song>> GetAllSongsAsync(CancellationToken cancellationToken = default)
             => throw new NotImplementedException();
         public Task<List<Song>> SearchSongsAsync(string query, CancellationToken cancellationToken = default)

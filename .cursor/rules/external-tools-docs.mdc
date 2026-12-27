@@ -1,0 +1,41 @@
+---
+description: Check the current official docs before writing or changing code that uses an external service or library
+alwaysApply: true
+---
+
+# External tools: read the docs, use the current version
+
+LumenCue relies on outside services and libraries. Our code must match how each one works **today**, in the
+version we actually use, not how it worked when someone last remembered it.
+
+| Kind | Ours |
+|---|---|
+| Services we call over the network | ElevenLabs (Scribe v2 speech-to-text, single-use tokens), bible.helloao.org, API.Bible, Deepgram |
+| SDKs and native libraries | Avalonia, ReactiveUI, LibVLCSharp / LibVLC, NDI (`NDILibDotNetCoreBase`), NAudio, PortAudioSharp2, ONNX Runtime, Velopack, Npgsql, Microsoft.Data.Sqlite |
+
+## Before writing or changing code that touches one
+
+1. **Read the official docs for that feature**: the API reference, the message/endpoint schema, and the changelog.
+   Search the web when needed. Cite the page (link) in the summary next to the change.
+2. **Check our version** in the `.csproj` (or the API version in the URL or model id) and read the docs for that
+   version. Docs that show a newer version than ours: say so and list what changed.
+3. **Use the documented, standard way**: the field names, endpoints, models, auth and error codes the docs
+   show. No undocumented parameters, no guessed message shapes, no copied snippets from old blog posts.
+4. **Confirm the claims that decide the design**: limits, timeouts, close codes, rate limits, pricing. Anything
+   not found in the docs is labelled "unverified" and gets a test or a log line that proves it.
+5. **Never invent** a URL, model id, endpoint, flag or SDK method.
+
+## Staying on the latest version
+
+- Prefer the latest stable release of each SDK and the current API version or model of each service.
+- An upgrade is its own change: read every release note between our version and the new one, list breaking changes
+  and anything that replaces our own workarounds, run the full test suite, and test it in the running app.
+- **Not during a live-service week.** While churches are running services on the current build, note the upgrade
+  as a task and keep the quick fix on today's versions.
+
+```
+❌ "Scribe sends `transcript` in the final message" (from memory); app parses nothing, 0 transcripts
+✅ Read ElevenLabs Scribe v2 realtime docs (link) → message types and close codes match our parser; version noted
+❌ NDILibDotNetCoreBase bumped in a hotfix the night before service
+✅ Upgrade listed as a task; done after the service with release notes read and the suite green
+```

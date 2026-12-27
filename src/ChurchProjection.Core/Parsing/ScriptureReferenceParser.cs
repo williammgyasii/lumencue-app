@@ -453,11 +453,15 @@ public static partial class ScriptureReferenceParser
     {
         var lower = text.ToLowerInvariant();
 
+        // "use the King James first" names a translation; left in, "james first" reads as James 1.
+        lower = Regex.Replace(lower, @"\b(new\s+)?king\s+james(\s+version)?\b", " ");
         lower = Regex.Replace(lower, @"\b(first|1st)\b", "1");
         lower = Regex.Replace(lower, @"\b(second|2nd)\b", "2");
         lower = Regex.Replace(lower, @"\b(third|3rd)\b", "3");
 
         lower = Regex.Replace(lower, @"\bchapter\b", " ");
+        // "verse number 12", "point number 4": the singular is a filler, never the book of Numbers.
+        lower = Regex.Replace(lower, @"\bnumber\b", " ");
         lower = Regex.Replace(lower, @"\bverses?\b", ":");
         lower = Regex.Replace(lower, @"\b(let us |let's |turn to |go to |look at |open |read )", " ");
         lower = Regex.Replace(lower, @"\b(says?|said|tells? us|we read)\b", " ");

@@ -20,4 +20,10 @@ public class OperatorShortcutChromeTests
         Assert.Contains(actions, a => a.Contains("Blank", System.StringComparison.OrdinalIgnoreCase));
         Assert.Contains(actions, a => a.Contains("Page", System.StringComparison.OrdinalIgnoreCase));
     }
+
+    [Fact]
+    public void Cheatsheet_shows_B_for_bookmarking_the_live_verse()
+    {
+        Assert.Contains(OperatorShortcutChrome.Rows, r => r.KeyLabel == "B" && r.ActionLabel.Contains("Bookmark"));
+    }
 }

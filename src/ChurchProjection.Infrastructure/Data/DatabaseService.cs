@@ -1,3 +1,4 @@
+using ChurchProjection.Core.Parsing;
 using Microsoft.Data.Sqlite;
 using Dapper;
 using Serilog;
@@ -100,6 +101,35 @@ public sealed class DatabaseService : IDisposable
                 updated_at TEXT NOT NULL DEFAULT (datetime('now'))
             );
 
+            CREATE TABLE IF NOT EXISTS original_words (
+                book TEXT NOT NULL COLLATE NOCASE,
+                chapter INTEGER NOT NULL,
+                verse INTEGER NOT NULL,
+                position INTEGER NOT NULL,
+                original TEXT NOT NULL,
+                transliteration TEXT NOT NULL,
+                english TEXT NOT NULL,
+                strong TEXT NOT NULL,
+                PRIMARY KEY (book, chapter, verse, position)
+            ) WITHOUT ROWID;
+
+            CREATE TABLE IF NOT EXISTS kjv_words (
+                book TEXT NOT NULL COLLATE NOCASE,
+                chapter INTEGER NOT NULL,
+                verse INTEGER NOT NULL,
+                strong TEXT NOT NULL,
+                occurrence INTEGER NOT NULL,
+                phrase TEXT NOT NULL,
+                PRIMARY KEY (book, chapter, verse, strong, occurrence)
+            ) WITHOUT ROWID;
+
+            CREATE TABLE IF NOT EXISTS lexicon (
+                strong TEXT PRIMARY KEY,
+                lemma TEXT NOT NULL,
+                transliteration TEXT NOT NULL,
+                gloss TEXT NOT NULL
+            ) WITHOUT ROWID;
+
             CREATE INDEX IF NOT EXISTS idx_scriptures_ref
                 ON scriptures(translation, book, chapter, verse_start);
 
@@ -110,6 +140,7 @@ public sealed class DatabaseService : IDisposable
                 ON songs(title);
             """).ConfigureAwait(false);
 
+        await EnsureColumnAsync(conn, "lexicon", "meaning", "TEXT").ConfigureAwait(false);
         await EnsureColumnAsync(conn, "songs", "lines_per_slide", "INTEGER NOT NULL DEFAULT 0").ConfigureAwait(false);
 
         // Multi-tenancy: scope songs by organization and support soft-delete tombstones for sync.
@@ -131,6 +162,7 @@ public sealed class DatabaseService : IDisposable
         await conn.ExecuteAsync("CREATE INDEX IF NOT EXISTS idx_songs_cloud ON songs(cloud_id)").ConfigureAwait(false);
 
         await PurgeStaleMsgCacheOnceAsync(conn).ConfigureAwait(false);
+        await RepairLetteredMsgMarkersOnceAsync(conn).ConfigureAwait(false);
 
         Log.Information("SQLite database initialized");
     }
@@ -159,6 +191,52 @@ public sealed class DatabaseService : IDisposable
             new { marker }).ConfigureAwait(false);
 
         Log.Information("Purged {Rows} stale MSG verse(s) so the translation re-caches broken down", removed);
+    }
+
+    /// <summary>
+    /// MSG chapters cached before half-verse markers ("[2-5a]", "[5b-6]") were understood kept those
+    /// blocks glued to the verse before them, so 1 Thessalonians 1:2-6 had no rows and 1:1 held all of
+    /// it. Splits each such chapter from the text already on disk, once per machine.
+    /// </summary>
+    public static async Task RepairLetteredMsgMarkersOnceAsync(SqliteConnection conn)
+    {
+        const string marker = "migration_msg_lettered_markers_v1";
+
+        var alreadyRun = await conn.ExecuteScalarAsync<string?>(
+            "SELECT value FROM settings WHERE key = @marker", new { marker }).ConfigureAwait(false);
+        if (alreadyRun is not null) return;
+
+        var chapters = (await conn.QueryAsync<(string Book, int Chapter)>(
+            "SELECT DISTINCT book, chapter FROM scriptures WHERE translation = 'MSG' AND instr(text, '[') > 0")
+            .ConfigureAwait(false)).ToList();
+
+        using var tx = conn.BeginTransaction();
+        var repairedChapters = 0;
+        foreach (var (book, chapter) in chapters)
+        {
+            var rows = (await conn.QueryAsync<(int Verse, string Text)>(
+                    "SELECT verse_start, text FROM scriptures WHERE translation = 'MSG' AND book = @book AND chapter = @chapter ORDER BY verse_start",
+                    new { book, chapter }, tx).ConfigureAwait(false))
+                .Select(r => new GroupedVerseMarkers.VerseText(r.Verse, r.Text))
+                .ToList();
+            if (!rows.Any(r => GroupedVerseMarkers.HasMarkers(r.Text))) continue;
+
+            var repaired = GroupedVerseMarkers.Repair(rows);
+            await conn.ExecuteAsync(
+                "DELETE FROM scriptures WHERE translation = 'MSG' AND book = @book AND chapter = @chapter",
+                new { book, chapter }, tx).ConfigureAwait(false);
+            await conn.ExecuteAsync(
+                "INSERT INTO scriptures (translation, book, chapter, verse_start, text) VALUES ('MSG', @book, @chapter, @Verse, @Text)",
+                repaired.Select(v => new { book, chapter, v.Verse, v.Text }), tx).ConfigureAwait(false);
+            repairedChapters++;
+        }
+
+        await conn.ExecuteAsync(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES (@marker, datetime('now'))",
+            new { marker }, tx).ConfigureAwait(false);
+        tx.Commit();
+
+        Log.Information("Split half-verse markers in {Chapters} MSG chapter(s)", repairedChapters);
     }
 
     /// <summary>Adds a column to an existing table if it is not already present (simple migration).</summary>

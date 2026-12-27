@@ -1,3 +1,4 @@
+using ChurchProjection.Core.Models.Content;
 using ChurchProjection.Core.Parsing;
 
 namespace ChurchProjection.Core.Services;
@@ -28,6 +29,12 @@ public interface IAiMatcherService
     void UpdateContentLibrary(IEnumerable<string> contentTexts, IEnumerable<string> contentIds);
 
     /// <summary>
+    /// Loads the given translations' verses so a verse read aloud without its reference is still
+    /// suggested. Until it finishes, only spoken references are matched.
+    /// </summary>
+    Task IndexVerseQuotesAsync(IReadOnlyList<string> translations, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Records the scripture reference anchor from a single final utterance so that subsequent
     /// spoken navigation ("next verse") moves relative to what the speaker just referenced. Fed from
     /// the once-per-utterance segment stream, not the sliding window, so the anchor is not reset by
@@ -40,6 +47,10 @@ public interface IAiMatcherService
     /// anchor so consecutive commands keep stepping. Returns an empty list when there is no anchor
     /// yet or the target verse cannot be resolved.
     /// </summary>
+    /// <summary>The scripture now on screen (null when something else is live), so verses read out
+    /// along a passage stay in its chapter.</summary>
+    void NoteLiveScripture(ScriptureReference? live);
+
     Task<List<AiSuggestion>> NavigateAsync(NavCommand command, CancellationToken cancellationToken = default);
 
     /// <summary>

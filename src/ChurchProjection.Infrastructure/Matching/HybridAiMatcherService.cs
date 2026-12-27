@@ -1,3 +1,4 @@
+using ChurchProjection.Core.Models.Content;
 using ChurchProjection.Core.Parsing;
 using ChurchProjection.Core.Services;
 using Serilog;
@@ -49,8 +50,13 @@ public class HybridAiMatcherService : IAiMatcherService
     public Task<List<AiSuggestion>> NavigateAsync(NavCommand command, CancellationToken cancellationToken = default)
         => _fuzzy.NavigateAsync(command, cancellationToken);
 
+    public void NoteLiveScripture(ScriptureReference? live) => _fuzzy.NoteLiveScripture(live);
+
     public Task<List<AiSuggestion>> AccumulateSpokenAsync(string finalSegmentText, CancellationToken cancellationToken = default)
         => _fuzzy.AccumulateSpokenAsync(finalSegmentText, cancellationToken);
+
+    public Task IndexVerseQuotesAsync(IReadOnlyList<string> translations, CancellationToken cancellationToken = default)
+        => _fuzzy.IndexVerseQuotesAsync(translations, cancellationToken);
 
     public void UpdateContentLibrary(IEnumerable<string> contentTexts, IEnumerable<string> contentIds)
     {

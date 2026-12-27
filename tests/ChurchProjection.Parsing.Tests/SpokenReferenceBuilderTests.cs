@@ -46,6 +46,41 @@ public class SpokenReferenceBuilderTests
         Assert.Null(builder.Accept("chapter two", t));
     }
 
+    [Theory]
+    [InlineData("let us sing a song unto the Lord")]
+    [InlineData("the judges of the land were afraid")]
+    [InlineData("the numbers keep growing in this church")]
+    [InlineData("it is not my job")]
+    [InlineData("And Deacon John is carrying nothing")]
+    [InlineData("James and Mark are on the drums today")]
+    public void When_a_book_name_is_also_an_everyday_word_then_saying_it_alone_suggests_nothing(string heard)
+    {
+        var builder = new SpokenReferenceBuilder();
+
+        Assert.Null(builder.Accept(heard, DateTimeOffset.UtcNow));
+    }
+
+    [Fact]
+    public void When_an_everyday_book_name_is_followed_by_a_chapter_then_the_chapter_is_suggested()
+    {
+        var builder = new SpokenReferenceBuilder();
+
+        Assert.Equal(("Judges", 6, 1, ScriptureReference.WholeChapterSentinel),
+            Tup(builder.Accept("Judges chapter six", DateTimeOffset.UtcNow)));
+    }
+
+    [Theory]
+    [InlineData("turn to Judges", "Judges")]
+    [InlineData("open your Bible to the book of Numbers", "Numbers")]
+    [InlineData("let's go to Song of Solomon", "Song of Solomon")]
+    [InlineData("turn to John", "John")]
+    public void When_the_pastor_says_to_turn_to_an_everyday_book_name_then_its_opening_verse_is_suggested(string heard, string book)
+    {
+        var builder = new SpokenReferenceBuilder();
+
+        Assert.Equal((book, 1, 1, (int?)null), Tup(builder.Accept(heard, DateTimeOffset.UtcNow)));
+    }
+
     [Fact]
     public void Ignores_bare_numbers_with_no_pending_book()
     {
@@ -132,6 +167,34 @@ public class SpokenReferenceBuilderTests
 
         t = t.AddSeconds(1);
         Assert.Equal(("John", 1, 1, (int?)5), Tup(builder.Accept("5", t)));
+    }
+
+    [Fact]
+    public void When_a_to_in_the_verse_text_follows_the_verse_number_then_no_range_is_built()
+    {
+        var builder = new SpokenReferenceBuilder(TimeSpan.FromSeconds(30));
+        var t = DateTimeOffset.UtcNow;
+        builder.Accept("Numbers, chapter one.", t);
+        builder.Accept("I'll read from verse one.", t.AddSeconds(3));
+
+        Assert.Equal(("Numbers", 1, 3, (int?)null), Tup(builder.Accept(
+            "\"... a census of the whole Israelite community by their clans and families, listing every man by name, one by one.\" Verse three, \"You-\"",
+            t)));
+
+        Assert.Null(builder.Accept(
+            "You and Aaron are to count according to their divisions. All... Listen now. \"All the men in Israel who are 20 years old or more are able to serve in the army.\" You can be a pastor at 20. The-",
+            t.AddSeconds(10)));
+        Assert.Null(builder.Accept(
+            "the days where they, they, they, they, they ask people to be pastors at 64 is past.",
+            t.AddSeconds(20)));
+    }
+
+    [Fact]
+    public void When_words_come_between_to_and_a_number_then_no_range_is_built()
+    {
+        var builder = new SpokenReferenceBuilder();
+        var r = builder.Accept("Leviticus chapter 27 verse 3 to set the value at 50 shekels", DateTimeOffset.UtcNow);
+        Assert.Equal(("Leviticus", 27, 3, (int?)null), Tup(r));
     }
 
     [Fact]

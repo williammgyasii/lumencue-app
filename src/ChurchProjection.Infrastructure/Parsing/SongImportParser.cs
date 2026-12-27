@@ -23,6 +23,10 @@ public static partial class SongImportParser
         if (string.IsNullOrWhiteSpace(rawLyrics))
             return [];
 
+        rawLyrics = LyricCueCleaner.Clean(rawLyrics);
+        if (string.IsNullOrWhiteSpace(rawLyrics))
+            return [];
+
         return HasAnyHeader(rawLyrics)
             ? ParseLabeled(rawLyrics)
             : ParseSmart(rawLyrics);

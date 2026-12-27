@@ -243,6 +243,16 @@
                                Value="{Binding SelHeight}" FormatString="0" Margin="0,0,10,0" />
               </Grid>
             </Border>
+            <Border Classes="propRow" Padding="10,8">
+              <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
+                <Button Grid.Column="0" Content="Centre ↔" Command="{Binding CenterHorizontallyCommand}" FontSize="11"
+                        ToolTip.Tip="Centre horizontally" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                <Button Grid.Column="1" Content="Centre ↕" Command="{Binding CenterVerticallyCommand}" FontSize="11"
+                        ToolTip.Tip="Centre vertically" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                <Button Grid.Column="2" Content="Centre" Command="{Binding CenterOnScreenCommand}" FontSize="11"
+                        ToolTip.Tip="Centre on screen" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+              </Grid>
+            </Border>
             <Border Classes="propSection">
               <TextBlock Classes="propSectionTitle" Text="ALIGNMENT &amp; FIT" />
             </Border>
@@ -450,6 +460,16 @@
                 <TextBlock Grid.Column="0" Classes="propLabel" Text="Height" />
                 <NumericUpDown Grid.Column="1" Classes="propNum" Minimum="20" Maximum="1080" Increment="1"
                                Value="{Binding SelHeight}" FormatString="0" Margin="0,0,10,0" />
+              </Grid>
+            </Border>
+            <Border Classes="propRow" Padding="10,8">
+              <Grid ColumnDefinitions="*,*,*" ColumnSpacing="6">
+                <Button Grid.Column="0" Content="Centre ↔" Command="{Binding CenterHorizontallyCommand}" FontSize="11"
+                        ToolTip.Tip="Centre horizontally" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                <Button Grid.Column="1" Content="Centre ↕" Command="{Binding CenterVerticallyCommand}" FontSize="11"
+                        ToolTip.Tip="Centre vertically" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
+                <Button Grid.Column="2" Content="Centre" Command="{Binding CenterOnScreenCommand}" FontSize="11"
+                        ToolTip.Tip="Centre on screen" HorizontalAlignment="Stretch" HorizontalContentAlignment="Center" />
               </Grid>
             </Border>
           </StackPanel>

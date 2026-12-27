@@ -151,6 +151,13 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
 
     public bool HasCompareCards => CompareCards.Count > 0;
 
+    private bool _isCompareOpen = true;
+    /// <summary>The Compare section folds away so Bookmarks and Words get its space.</summary>
+    public bool IsCompareOpen { get => _isCompareOpen; set => this.RaiseAndSetIfChanged(ref _isCompareOpen, value); }
+
+    /// <summary>Hebrew/Greek words of the live verse (Bible sidebar → Words).</summary>
+    public Operator.WordStudyViewModel WordStudy { get; }
+
     /// <summary>The Media Playback bin: full-screen / lower-third graphics and videos sent live to all screens or one.</summary>
     public Operator.MediaPlaybackViewModel MediaPlayback { get; }
 
@@ -277,7 +284,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
     public ReactiveCommand<Unit, Unit> CheckForUpdatesCommand { get; }
 
     /// <summary>Creates a fresh Theme Studio view model bound to the shared theme service.</summary>
-    public ThemeStudioViewModel CreateThemeStudio() => new(_themes, _liveBackground, _themeAssetStore);
+    public ThemeStudioViewModel CreateThemeStudio() => new(_themes, _liveBackground, _themeAssetStore, _liveSlideType);
 
     private void OnUpdateState(UpdateState state)
     {
@@ -326,6 +333,17 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         set => this.RaiseAndSetIfChanged(ref _liveFooter, value);
     }
 
+    private bool _isTimerLive;
+    private bool _slideTimerLive;
+    private bool _themeTimerLive;
+
+    /// <summary>A timer is running: in the themes' Timer box, or as a full-screen countdown or clock.</summary>
+    public bool IsTimerLive
+    {
+        get => _isTimerLive;
+        private set => this.RaiseAndSetIfChanged(ref _isTimerLive, value);
+    }
+
     public bool IsLive
     {
         get => _isLive;
@@ -336,8 +354,9 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         }
     }
 
-    /// <summary>True when Program has neither a live slide nor live media — show the empty hint.</summary>
-    public bool ShowProgramEmptyHint => ProgramEmptyHint.IsVisible(IsLive, MediaPlayback.HasAnyLive);
+    /// <summary>True when Program has no live slide, media or background — show the empty hint.</summary>
+    public bool ShowProgramEmptyHint =>
+        ProgramEmptyHint.IsVisible(IsLive, MediaPlayback.HasAnyLive, Backgrounds.HasSelection);
 
     public string ProgramEmptyHintDetail => ProgramEmptyHint.Detail(
         IsMediaMode ? ProgramEmptyHint.Workspace.Media
@@ -914,9 +933,8 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
 
     private void SyncUtilityBarExpansion(bool isMediaMode)
     {
-        var expanded = MediaWorkspaceChrome.UtilityBarsExpanded(isMediaMode);
-        BackgroundsExpanded = expanded;
-        AiListeningExpanded = expanded;
+        BackgroundsExpanded = MediaWorkspaceChrome.BackgroundsExpanded(isMediaMode, BackgroundsExpanded);
+        AiListeningExpanded = MediaWorkspaceChrome.UtilityBarsExpanded(isMediaMode);
     }
 
     public bool HasNewTopical
@@ -1021,8 +1039,26 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         set
         {
             this.RaiseAndSetIfChanged(ref _slideScale, value);
-            foreach (var slide in NowSingingSlides) slide.ApplyScale(value);
+            ApplyNowSingingScale();
         }
+    }
+
+    private double _nowSingingPaneWidth;
+
+    public void SetNowSingingPaneWidth(double width)
+    {
+        if (Math.Abs(width - _nowSingingPaneWidth) < 1) return;
+        _nowSingingPaneWidth = width;
+        ApplyNowSingingScale();
+    }
+
+    private double FittedSlideScale =>
+        OperatorWorkspaceChrome.NowSingingFitScale(_nowSingingPaneWidth, _slideScale, SongSlideItem.BaseWidth);
+
+    private void ApplyNowSingingScale()
+    {
+        var scale = FittedSlideScale;
+        foreach (var slide in NowSingingSlides) slide.ApplyScale(scale);
     }
 
     // The Now Singing card the operator (or lyric-follow) has teed up. Bound to the list's selection
@@ -1041,7 +1077,9 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
     private const double FollowStrongScore = 1.8;  // required to jump to a non-adjacent slide
     private const double FollowNearMargin = 0.35;  // best must beat runner-up by this
     private const double FollowJumpMargin = 0.8;   // a far jump must beat the current slide by this
-    private const int FollowDwell = 2;             // must win this many segments in a row before acting
+    private const int FollowDwell = 2;             // must win this many updates in a row before acting
+    private const int FollowWindowSize = 12;
+    private string _followInProgress = string.Empty;
     private static readonly TimeSpan FollowCooldown = TimeSpan.FromSeconds(1.2);
 
     private readonly List<string> _followWindow = [];
@@ -1090,7 +1128,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
     public ReactiveCommand<Unit, Unit> ToggleBackgroundsSectionCommand { get; }
     public ReactiveCommand<Unit, Unit> ToggleAiListeningSectionCommand { get; }
 
-    private bool _backgroundsExpanded = true;
+    private bool _backgroundsExpanded = MediaWorkspaceChrome.BackgroundsExpandedAtStart;
     public bool BackgroundsExpanded
     {
         get => _backgroundsExpanded;
@@ -1139,6 +1177,8 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
     public ReactiveCommand<Song, Unit> RemoveFromSundayPlaylistCommand { get; }
 
     public ReactiveCommand<Unit, Unit> BlankCommand { get; }
+    public ReactiveCommand<Unit, Unit> ClearTextCommand { get; }
+    public ReactiveCommand<Unit, Unit> StopTimerCommand { get; }
     public ReactiveCommand<Unit, Unit> ToggleFollowCommand { get; }
     public ReactiveCommand<Unit, Unit> ToggleScreenOutputCommand { get; }
     public ReactiveCommand<Unit, Unit> TransitionCommand { get; }
@@ -1189,8 +1229,10 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         IEntitlementService entitlements,
         IThemeAssetStore themeAssetStore,
         NotesRepository notesRepo,
+        Operator.WordStudyViewModel wordStudy,
         IUpdateService? updates = null)
     {
+        WordStudy = wordStudy;
         _projection = projectionService;
         _settings = settings;
         _aiMatcher = aiMatcher;
@@ -1209,6 +1251,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         Backgrounds = new BackgroundsViewModel(liveBackground);
         MediaPlayback = new Operator.MediaPlaybackViewModel(announcements, Outputs);
         MediaPlayback.WhenAnyValue(m => m.HasAnyLive)
+            .Merge(Backgrounds.WhenAnyValue(b => b.HasSelection))
             .Subscribe(_ => this.RaisePropertyChanged(nameof(ShowProgramEmptyHint)));
         CompareCards.CollectionChanged += (_, _) => this.RaisePropertyChanged(nameof(HasCompareCards));
 
@@ -1256,7 +1299,9 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
                 SyncBackgroundSelectionGate();
             });
 
-        BlankCommand = ReactiveCommand.Create(() => { _projection.GoBlank(); _liveScriptureRef = null; ClearContentLiveHighlights(); foreach (var s in NowSingingSlides) { s.IsLive = false; s.IsSuggested = false; } });
+        BlankCommand = ReactiveCommand.Create(() => { _projection.GoBlank(); ClearLiveMarks(); });
+        ClearTextCommand = ReactiveCommand.Create(() => { _projection.ClearText(); ClearLiveMarks(); });
+        StopTimerCommand = ReactiveCommand.Create(StopTimer);
         ToggleFollowCommand = ReactiveCommand.Create(() =>
         {
             FollowMode = FollowMode == LyricFollowMode.Off ? LyricFollowMode.Assist : LyricFollowMode.Off;
@@ -1297,6 +1342,9 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         _transcriptionService.Segments
             .ObserveOn(RxApp.MainThreadScheduler)
             .Subscribe(OnFollowSegment);
+        _transcriptionService.InterimTranscript
+            .ObserveOn(RxApp.MainThreadScheduler)
+            .Subscribe(OnFollowInProgress);
 
         // Continuous paraphrase detection: while the mic is live, scan finalized utterances for verses
         // the preacher is paraphrasing and surface confident matches in the Find Scripture tab's
@@ -1451,6 +1499,22 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
                 LiveBody = slide.Body;
                 LiveFooter = slide.Footer;
                 IsLive = slide.Type != SlideType.Blank;
+                var liveVerse = slide.Type == SlideType.Scripture ? ScriptureReferenceParser.TryParse(slide.Title) : null;
+                _aiMatcher.NoteLiveScripture(liveVerse);
+                var verseKey = liveVerse is null ? null : $"{liveVerse.Book} {liveVerse.Chapter}:{liveVerse.VerseStart}";
+                if (IsWordLive && verseKey != WordStudy.Reference) HideWord();
+                _ = ShowVerseWordsAsync(liveVerse, ScriptureFooter.Translation(slide.Footer));
+                _slideTimerLive = slide.HasLiveClock;
+                IsTimerLive = _slideTimerLive || _themeTimerLive;
+            })
+            .DisposeWith(sub);
+
+        _projection.TimerEndsUtc
+            .ObserveOn(RxApp.MainThreadScheduler)
+            .Subscribe(endsUtc =>
+            {
+                _themeTimerLive = endsUtc is not null;
+                IsTimerLive = _slideTimerLive || _themeTimerLive;
             })
             .DisposeWith(sub);
 
@@ -1488,7 +1552,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         {
             var songs = await _contentLibrary.GetAllSongsAsync();
             LibrarySongs.Clear();
-            foreach (var song in songs.OrderBy(s => s.Title))
+            foreach (var song in SongListOrder.NewestFirst(songs))
                 LibrarySongs.Add(song);
             this.RaisePropertyChanged(nameof(HasLibrarySongs));
             HydrateSundayPlaylist();
@@ -1534,6 +1598,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         ClearContentLiveHighlights();
         _liveContentItem = item;
         item.IsLive = true;
+        if (item.IsScripture) BookmarkStore.MarkLive(Transcription.Bookmarks, ScriptureContentId(item), BookmarkFooter(item));
         // A manual/operator live action takes precedence over lyric-follow: pause it briefly.
         _followCooldownUntil = DateTime.UtcNow + FollowCooldown;
         _followPendingTarget = -1;
@@ -1669,6 +1734,13 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         SendNotePageLive(NowNoteSlides[next]);
     }
 
+    public void SendBookmarkToLive(SuggestionItem? item)
+    {
+        if (item is null) return;
+        SendSuggestionToLive(item);
+        BookmarkStore.MoveToTop(Transcription.Bookmarks, item);
+    }
+
     public void SendSuggestionToLive(SuggestionItem? item)
     {
         if (item is null) return;
@@ -1680,6 +1752,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         ClearContentLiveHighlights();
         _liveSuggestionItem = item;
         item.IsLive = true;
+        BookmarkStore.MarkLive(Transcription.Bookmarks, item.ContentId, item.Footer);
         StatusText = $"Live: {item.Title}";
 
         // Preload the whole chapter into the Scripture tab so the operator can instantly hop to nearby
@@ -1693,7 +1766,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
     /// </summary>
     private void StageHeardSuggestion(SuggestionItem item)
     {
-        if (!IsBibleMode || !item.IsScripture) return;
+        if (!IsBibleMode || !HeardScriptureStaging.ShouldStage(item.MatchType)) return;
 
         var reference = ScriptureReferenceParser.TryParse(item.Title)
             ?? TryParseScriptureContentId(item.ContentId);
@@ -1750,6 +1823,32 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         var kind = _themes.ResolveFor(_liveSlideType).BackgroundKind;
         Backgrounds.ThemeAcceptsLiveSelection = ThemeBackgroundResolve.AcceptsLiveSelection(kind);
     }
+
+    /// <summary>Double-click a word in the Words panel to show it in a strip under the live verse.</summary>
+    public void SendWordToLive(Operator.WordChoice? word, string? meaning = null)
+    {
+        if (word is null) return;
+        WordStudy.MarkLive(word, meaning);
+        _layers.SetWord(WordStudy.LiveStrip);
+        IsWordLive = true;
+        StatusText = $"Word live: {word.Word.Transliteration} ({word.English})";
+    }
+
+    private async Task ShowVerseWordsAsync(ScriptureReference? liveVerse, string? translation)
+    {
+        if (await WordStudy.ShowVerseAsync(liveVerse, translation) && IsWordLive && WordStudy.LiveStrip is { } strip)
+            _layers.SetWord(strip);
+    }
+
+    public void HideWord()
+    {
+        _layers.SetWord(null);
+        WordStudy.MarkLive(null);
+        IsWordLive = false;
+    }
+
+    private bool _isWordLive;
+    public bool IsWordLive { get => _isWordLive; private set => this.RaiseAndSetIfChanged(ref _isWordLive, value); }
 
     /// <summary>Double-click a Now Live compare card to project that translation.</summary>
     public void SendCompareLive(LiveCompareCard? card)
@@ -1868,11 +1967,44 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         }
     }
 
-    /// <summary>Clears the IsLive ring from the previously-live content item and suggestion.</summary>
+    /// <summary>Nothing from the lists is on screen any more: drop every live and suggested mark.</summary>
+    private void ClearLiveMarks()
+    {
+        _liveScriptureRef = null;
+        ClearContentLiveHighlights();
+        foreach (var s in NowSingingSlides) { s.IsLive = false; s.IsSuggested = false; }
+    }
+
+    /// <summary>Clears the IsLive ring from the previously-live content item, suggestion and bookmark.</summary>
     private void ClearContentLiveHighlights()
     {
+        BookmarkStore.MarkLive(Transcription.Bookmarks, null, null);
         if (_liveContentItem is not null) { _liveContentItem.IsLive = false; _liveContentItem = null; }
         if (_liveSuggestionItem is not null) { _liveSuggestionItem.IsLive = false; _liveSuggestionItem = null; }
+    }
+
+    /// <summary>B: bookmarks the verse on output, whether it went live from the grid, a suggestion
+    /// or a bookmark.</summary>
+    public void BookmarkLive()
+    {
+        if (_liveSlideType == SlideType.Scripture && _liveContentItem is { IsScripture: true } verse)
+            AddScriptureBookmark(verse);
+        else if (_liveSlideType == SlideType.Scripture && _liveSuggestionItem is { } suggestion)
+        {
+            Transcription.AddBookmark(new SuggestionItem
+            {
+                ContentId = suggestion.ContentId,
+                Title = suggestion.Title,
+                Body = suggestion.Body,
+                Footer = suggestion.Footer,
+                Score = suggestion.Score,
+                MatchType = suggestion.MatchType,
+                IsBookmarked = true,
+            });
+            StatusText = $"Bookmarked {suggestion.Title}";
+        }
+        else
+            StatusText = "Only a verse can be bookmarked";
     }
 
     /// <summary>Pins a scripture from the search list to the Bookmarks sidebar so the operator can
@@ -1893,22 +2025,30 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
             }
         }
 
-        var reference = ReferenceFor(item);
-        var contentId = reference is not null
-            ? $"scripture:{reference.Book}:{reference.Chapter}:{reference.VerseStart}"
-            : $"scripture:{item.Title}";
+        AddScriptureBookmark(item);
+    }
 
+    private void AddScriptureBookmark(ContentItem item)
+    {
         Transcription.AddBookmark(new SuggestionItem
         {
-            ContentId = contentId,
+            ContentId = ScriptureContentId(item),
             Title = item.Title,
             Body = item.Body,
-            Footer = string.IsNullOrWhiteSpace(item.Footer) ? item.Title : item.Footer,
+            Footer = BookmarkFooter(item),
             MatchType = "scripture_reference",
             IsBookmarked = true,
         });
         StatusText = $"Bookmarked {item.Title}";
     }
+
+    private static string ScriptureContentId(ContentItem item) =>
+        ReferenceFor(item) is { } reference
+            ? $"scripture:{reference.Book}:{reference.Chapter}:{reference.VerseStart}"
+            : $"scripture:{item.Title}";
+
+    private static string BookmarkFooter(ContentItem item) =>
+        string.IsNullOrWhiteSpace(item.Footer) ? item.Title : item.Footer;
 
     private static ScriptureReference? ReferenceFor(ContentItem item)
     {
@@ -2298,7 +2438,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
     public void OpenSong(Song? song)
     {
         if (song is null) return;
-        SelectedLibrarySong = song;
+        SelectedLibrarySong = LibrarySongMatch.Find(LibrarySongs, song);
         _nowSingingSong = song;
         RebuildNowSingingSlides(song);
         NowSingingTitle = string.IsNullOrWhiteSpace(song.Artist) ? song.Title : $"{song.Title}  ·  {song.Artist}";
@@ -2322,6 +2462,26 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
             ?? NowSingingSlides.FirstOrDefault(s => s.Section.Text == created.Text && s.Section.SectionType == created.SectionType);
     }
 
+    public async Task DuplicateNowSingingSectionAsync(SongSection section)
+    {
+        if (_nowSingingSong is null || !_nowSingingSong.Sections.Contains(section)) return;
+        var copy = SongSlideEdit.Duplicate(_nowSingingSong.Sections, section);
+        var copyIndex = _nowSingingSong.Sections.IndexOf(copy);
+        await SaveSongEditAsync(_nowSingingSong);
+        SelectedNowSingingSlide = NowSingingSlides.FirstOrDefault(s => s.Section.SectionOrder == copyIndex + 1);
+    }
+
+    public async Task DeleteNowSingingSectionAsync(SongSection section)
+    {
+        if (_nowSingingSong is null) return;
+        if (!SongSlideEdit.Remove(_nowSingingSong.Sections, section))
+        {
+            StatusText = "A song needs at least one section";
+            return;
+        }
+        await SaveSongEditAsync(_nowSingingSong);
+    }
+
     /// <summary>Rebuilds the Now Singing cards so each card equals one projected slide: sections are
     /// paginated exactly as they'll appear on screen (honouring the song's lines-per-slide breaking).</summary>
     private void RebuildNowSingingSlides(Song song)
@@ -2341,7 +2501,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
             {
                 var label = multi ? $"{baseLabel} ({i + 1})" : baseLabel;
                 var slide = new SongSlideItem(song, section, pages[i].Body, label);
-                slide.ApplyScale(_slideScale);
+                slide.ApplyScale(FittedSlideScale);
                 NowSingingSlides.Add(slide);
             }
         }
@@ -2368,6 +2528,7 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
     private void ResetFollowState()
     {
         _followWindow.Clear();
+        _followInProgress = string.Empty;
         _followPendingTarget = -1;
         _followPendingCount = 0;
         _lastFollowIndex = -1;
@@ -2387,16 +2548,29 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
 
         foreach (var token in LyricFollow.Tokenize(segment.Text))
             _followWindow.Add(token);
-        // Keep only the most recent words — sung phrases are short and stale words cause false jumps.
-        const int windowSize = 12;
-        if (_followWindow.Count > windowSize)
-            _followWindow.RemoveRange(0, _followWindow.Count - windowSize);
+        if (_followWindow.Count > FollowWindowSize)
+            _followWindow.RemoveRange(0, _followWindow.Count - FollowWindowSize);
+        _followInProgress = string.Empty;
 
-        if (_followWindow.Count < 2) return;
+        EvaluateFollow();
+    }
+
+    private void OnFollowInProgress(string text)
+    {
+        if (FollowMode == LyricFollowMode.Off || NowSingingSlides.Count == 0) return;
+        _followInProgress = text;
+        EvaluateFollow();
+    }
+
+    private void EvaluateFollow()
+    {
+        // Only the most recent words: sung phrases are short and stale words cause false jumps.
+        var window = LyricFollow.Window(_followWindow, _followInProgress, FollowWindowSize);
+        if (window.Count < 2) return;
         if (DateTime.UtcNow < _followCooldownUntil) return;
 
         var slides = NowSingingSlides.Select(s => s.MatchTokens).ToList();
-        var eval = LyricFollow.Evaluate(slides, _followWindow);
+        var eval = LyricFollow.Evaluate(slides, window);
         if (eval.BestIndex < 0 || eval.BestScore < FollowMinScore) return; // hold: nothing confident
 
         var current = CurrentFollowIndex();
@@ -2551,6 +2725,22 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
         _projection.ProjectSlide(Slide.Countdown(target, heading?.Trim() ?? string.Empty, doneMessage?.Trim() ?? string.Empty));
         SetLiveSlideType(SlideType.Countdown);
         StatusText = $"Countdown started — {minutes:0.#} min";
+    }
+
+    /// <summary>Runs the timer in the themes' Timer box; whatever is live stays on screen under it.</summary>
+    public void StartThemeTimer(double minutes)
+    {
+        _projection.StartTimer(TimeSpan.FromMinutes(Math.Max(0, minutes)));
+        StatusText = $"Timer started — {minutes:0.#} min";
+    }
+
+    /// <summary>Stops whichever timer is running; a full-screen one is cleared, keeping the background.</summary>
+    public void StopTimer()
+    {
+        _projection.StopTimer();
+        if (_projection.Current.HasLiveClock)
+            ClearTextCommand.Execute(Unit.Default).Subscribe();
+        StatusText = "Timer stopped";
     }
 
     /// <summary>Projects a self-ticking wall clock to the active channel.</summary>
@@ -2840,9 +3030,22 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
             Log.Warning(ex, "Failed to load translation list from API");
         }
 
+        var picker = Core.Bible.BiblePickerShortlist.Apply(
+            ContentSearch.AvailableTranslations.ToList(),
+            await _settings.GetAsync(Core.Bible.BiblePickerShortlist.SettingKey));
+        if (picker.Count != ContentSearch.AvailableTranslations.Count)
+        {
+            ContentSearch.AvailableTranslations.Clear();
+            foreach (var code in picker)
+                ContentSearch.AvailableTranslations.Add(code);
+        }
+
         var savedTranslation = await _settings.GetAsync("bible_translation");
         if (!string.IsNullOrEmpty(savedTranslation) && ContentSearch.AvailableTranslations.Contains(savedTranslation))
             ContentSearch.SelectedTranslation = savedTranslation;
+        else if (!ContentSearch.AvailableTranslations.Contains(ContentSearch.SelectedTranslation)
+                 && ContentSearch.AvailableTranslations.Count > 0)
+            ContentSearch.SelectedTranslation = ContentSearch.AvailableTranslations[0];
 
         var savedCompare = await _settings.GetAsync("live_compare_translations");
         _compareChosen.Clear();
@@ -2936,6 +3139,15 @@ public class OperatorViewModel : ViewModelBase, IActivatableViewModel
                      ContentSearch.AvailableTranslations))
         {
             await CacheTranslationAsync(code);
+        }
+
+        try
+        {
+            await _aiMatcher.IndexVerseQuotesAsync(ContentSearch.AvailableTranslations.ToList());
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Verse quote matching could not be prepared; spoken references still work");
         }
     }
 

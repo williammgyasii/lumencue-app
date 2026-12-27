@@ -60,6 +60,23 @@ public class ContentSearchTranslationTests
         Assert.DoesNotContain(search.Results, r => r.Tag == "search-hit");
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public async Task ClearingThePicker_KeepsTheLastTranslation(string? cleared)
+    {
+        var library = new FakeLibrary();
+        var search = new ContentSearchViewModel(library);
+        search.SelectedTranslation = "KJV";
+
+        search.SelectedTranslation = cleared!;
+        await search.LoadFullChapterAsync("2 Corinthians", 7, originVerse: 1);
+
+        Assert.Equal("KJV", search.SelectedTranslation);
+        Assert.All(search.Results, r => Assert.Equal("KJV", r.Tag));
+    }
+
     [Fact]
     public async Task ResetForMode_Bible_PreloadsGenesis1()
     {
@@ -167,6 +184,8 @@ public class ContentSearchTranslationTests
             ScriptureReference reference, string translation = "BSB", CancellationToken cancellationToken = default)
             => Task.FromResult<ScripturePassage?>(null);
 
+        public Task<List<ScripturePassage>> GetAllVersesAsync(string translation, CancellationToken cancellationToken = default)
+            => Task.FromResult(new List<ScripturePassage>());
         public Task<List<Song>> GetAllSongsAsync(CancellationToken cancellationToken = default)
             => Task.FromResult(new List<Song> { SampleSong() });
 

@@ -127,6 +127,9 @@
                   <MenuItem Header="Footer layer" Command="{Binding AddTextLayerCommand}"
                             CommandParameter="{x:Static vm:RegionKind.Footer}"
                             IsEnabled="{Binding CanAddFooterLayer}" />
+                  <MenuItem Header="Timer layer" Command="{Binding AddTextLayerCommand}"
+                            CommandParameter="{x:Static vm:RegionKind.Timer}"
+                            IsEnabled="{Binding CanAddTimerLayer}" />
                   <Separator />
                   <MenuItem Header="Rectangle" Command="{Binding AddShapeCommand}" />
                   <MenuItem Header="Bar" Command="{Binding AddBarCommand}" />

@@ -2,6 +2,7 @@ using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
+using ChurchProjection.Core.WordStudy;
 
 namespace ChurchProjection.UI.Controls;
 
@@ -52,11 +53,20 @@ public class OutlinedTextBlock : Control
     public static readonly StyledProperty<double> LineSpacingProperty =
         AvaloniaProperty.Register<OutlinedTextBlock, double>(nameof(LineSpacing), 1.2d);
 
+    /// <summary>Words of the text to draw in <see cref="HighlightBrush"/> (the word study's phrase), or null for none.</summary>
+    public static readonly StyledProperty<string?> HighlightPhraseProperty =
+        AvaloniaProperty.Register<OutlinedTextBlock, string?>(nameof(HighlightPhrase));
+
+    public static readonly StyledProperty<IBrush?> HighlightBrushProperty =
+        AvaloniaProperty.Register<OutlinedTextBlock, IBrush?>(nameof(HighlightBrush),
+            new SolidColorBrush(Color.FromRgb(0xFA, 0xCC, 0x15)));
+
     static OutlinedTextBlock()
     {
         AffectsRender<OutlinedTextBlock>(TextProperty, FontFamilyProperty, FontSizeProperty, FontWeightProperty,
             ForegroundProperty, TextAlignmentProperty, LineHeightProperty, OutlineBrushProperty, OutlineThicknessProperty,
-            AutoFitProperty, MinFontSizeProperty, MaxFontSizeProperty, LineSpacingProperty);
+            AutoFitProperty, MinFontSizeProperty, MaxFontSizeProperty, LineSpacingProperty,
+            HighlightPhraseProperty, HighlightBrushProperty);
         AffectsMeasure<OutlinedTextBlock>(TextProperty, FontFamilyProperty, FontSizeProperty, FontWeightProperty,
             TextAlignmentProperty, LineHeightProperty, AutoFitProperty, MinFontSizeProperty, MaxFontSizeProperty,
             LineSpacingProperty);
@@ -78,6 +88,8 @@ public class OutlinedTextBlock : Control
     public double MinFontSize { get => GetValue(MinFontSizeProperty); set => SetValue(MinFontSizeProperty, value); }
     public double MaxFontSize { get => GetValue(MaxFontSizeProperty); set => SetValue(MaxFontSizeProperty, value); }
     public double LineSpacing { get => GetValue(LineSpacingProperty); set => SetValue(LineSpacingProperty, value); }
+    public string? HighlightPhrase { get => GetValue(HighlightPhraseProperty); set => SetValue(HighlightPhraseProperty, value); }
+    public IBrush? HighlightBrush { get => GetValue(HighlightBrushProperty); set => SetValue(HighlightBrushProperty, value); }
 
     private FormattedText? CreateFormattedText(double maxWidth, double fontSize, double lineHeight)
     {
@@ -162,5 +174,13 @@ public class OutlinedTextBlock : Control
         }
 
         context.DrawGeometry(Foreground, null, geometry);
+
+        // The highlight recolours the glyphs themselves: a see-through band behind them is lost through key and fill.
+        if (HighlightBrush is { } marker && VerseHighlight.Find(Text ?? "", HighlightPhrase) is var (start, length)
+            && ft.BuildHighlightGeometry(new Point(0, 0), start, length) is { } marked)
+        {
+            using (context.PushGeometryClip(marked))
+                context.DrawGeometry(marker, null, geometry);
+        }
     }
 }

@@ -25,7 +25,17 @@ public class Slide
     /// <summary>Time format string used by Clock slides (e.g. "h:mm tt").</summary>
     public string? ClockFormat { get; init; }
 
+    /// <summary>True for a clock or countdown that should tick on the projector.</summary>
+    public bool HasLiveClock =>
+        (Type == SlideType.Clock && ClockFormat is not null)
+        || (Type == SlideType.Countdown && CountdownTargetUtc is not null);
+
     public static Slide Blank() => new() { Type = SlideType.Blank };
+
+    /// <summary>
+    /// The same kind of slide with no text, so its theme and live background stay on screen.
+    /// </summary>
+    public static Slide TextCleared(Slide current) => new() { Type = current.Type };
 
     /// <summary>A self-ticking countdown that reads its remaining time from <paramref name="targetUtc"/>.</summary>
     public static Slide Countdown(DateTime targetUtc, string heading, string doneMessage) => new()

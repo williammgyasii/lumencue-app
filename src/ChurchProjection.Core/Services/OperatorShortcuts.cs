@@ -13,8 +13,10 @@ public enum OperatorShortcutAction
     DismissCheatsheet,
     SendLive,
     Blank,
+    ClearText,
     PageForward,
-    PageBack
+    PageBack,
+    BookmarkLive
 }
 
 /// <summary>
@@ -42,6 +44,9 @@ public static class OperatorShortcuts
                 ? OperatorShortcutAction.DismissCheatsheet
                 : OperatorShortcutAction.Blank;
 
+        if (key == "F2")
+            return OperatorShortcutAction.ClearText;
+
         if (key is "Space" or "Enter" or "Return")
             return OperatorShortcutAction.SendLive;
 
@@ -63,6 +68,7 @@ public static class OperatorShortcuts
             "3" => OperatorShortcutAction.Media,
             "4" => OperatorShortcutAction.Notes,
             "O" => OperatorShortcutAction.ToggleOutput,
+            "B" => OperatorShortcutAction.BookmarkLive,
             "," => OperatorShortcutAction.OpenSettings,
             _ => OperatorShortcutAction.None
         };

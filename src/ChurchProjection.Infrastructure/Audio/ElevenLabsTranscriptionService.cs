@@ -47,14 +47,13 @@ public sealed class ElevenLabsTranscriptionService : ITranscriptionService
     private string? _currentDeviceName;
     private Timer? _watchdogTimer;
     private DateTimeOffset _lastTranscriptTime = DateTimeOffset.UtcNow;
-    private int _reconnectCount;
+    private SttReconnectBudget _reconnectBudget = new();
+    private ScribeChunkBuffer _chunkBuffer = new(48000);
     private volatile bool _isReconnecting;
     private volatile bool _connectionAlive;
 
     private const int WatchdogIntervalSec = 15;
     private const int StaleThresholdSec = 45;
-    private const int MaxAutoReconnects = 50;
-
     public IObservable<TranscriptionSegment> Segments => _segments.AsObservable();
     public IObservable<string> RollingTranscript => _rollingTranscript.AsObservable();
     public IObservable<string> InterimTranscript => _interim.AsObservable();
@@ -103,7 +102,7 @@ public sealed class ElevenLabsTranscriptionService : ITranscriptionService
         {
             if (_isListening.Value) return;
             _currentDeviceName = deviceName;
-            _reconnectCount = 0;
+            _reconnectBudget = new SttReconnectBudget();
             await ConnectAndStartAsync(deviceName);
         }
         finally
@@ -112,7 +111,7 @@ public sealed class ElevenLabsTranscriptionService : ITranscriptionService
         }
     }
 
-    private async Task ConnectAndStartAsync(string? deviceName)
+    private async Task<bool> ConnectAndStartAsync(string? deviceName)
     {
         _statusMessage.OnNext(SttOperatorCopy.Connecting);
         _connectionAlive = false;
@@ -120,6 +119,7 @@ public sealed class ElevenLabsTranscriptionService : ITranscriptionService
         PrepareCapture(deviceName);
         var options = ElevenLabsScribeOptions.Create(_captureSampleRate);
         _streamSampleRate = options.SampleRate;
+        _chunkBuffer = new ScribeChunkBuffer(options.SampleRate);
 
         string? singleUseToken = null;
         if (_tokenProvider is not null)
@@ -130,7 +130,7 @@ public sealed class ElevenLabsTranscriptionService : ITranscriptionService
         {
             Log.Error("No ElevenLabs Scribe token or local key available");
             _statusMessage.OnNext("Speech token unavailable");
-            return;
+            return false;
         }
 
         if (auth == SttAuthMode.LocalKey)
@@ -155,7 +155,7 @@ public sealed class ElevenLabsTranscriptionService : ITranscriptionService
             Log.Error(ex, "Failed to connect to ElevenLabs Scribe");
             _statusMessage.OnNext("Connection failed");
             await TeardownSocketAsync();
-            return;
+            return false;
         }
 
         _connectionAlive = true;
@@ -166,7 +166,8 @@ public sealed class ElevenLabsTranscriptionService : ITranscriptionService
         StartWatchdog();
         _statusMessage.OnNext("Listening...");
         Log.Information("ElevenLabs Scribe started (reconnect #{Count}, {Format})",
-            _reconnectCount, options.AudioFormat);
+            _reconnectBudget.Attempts, options.AudioFormat);
+        return true;
     }
 
     private async Task ReceiveLoopAsync(ClientWebSocket ws, CancellationToken ct)
@@ -179,7 +180,11 @@ public sealed class ElevenLabsTranscriptionService : ITranscriptionService
             {
                 var result = await ws.ReceiveAsync(buffer, ct);
                 if (result.MessageType == WebSocketMessageType.Close)
+                {
+                    Log.Warning("ElevenLabs closed the connection: {Status} {Reason}",
+                        ws.CloseStatus, ws.CloseStatusDescription);
                     break;
+                }
                 if (result.MessageType != WebSocketMessageType.Text)
                     continue;
 
@@ -220,6 +225,7 @@ public sealed class ElevenLabsTranscriptionService : ITranscriptionService
         switch (parsed.Kind)
         {
             case ElevenLabsScribeKind.Interim when !string.IsNullOrWhiteSpace(parsed.Text):
+                _reconnectBudget.Heard();
                 if (parsed.Text != _lastPartial)
                 {
                     _lastPartial = parsed.Text;
@@ -228,6 +234,7 @@ public sealed class ElevenLabsTranscriptionService : ITranscriptionService
                 }
                 break;
             case ElevenLabsScribeKind.Final when !string.IsNullOrWhiteSpace(parsed.Text):
+                _reconnectBudget.Heard();
                 // Scribe committed text has no 0..1 confidence; treat as 1 so the noise gate
                 // does not drop real speech. Room noise is still blocked by local VAD.
                 const float confidence = 1f;
@@ -322,22 +329,25 @@ public sealed class ElevenLabsTranscriptionService : ITranscriptionService
         _isReconnecting = true;
         try
         {
-            if (_reconnectCount >= MaxAutoReconnects)
+            var delay = _reconnectBudget.NextDelay();
+            if (delay is null)
             {
                 _statusMessage.OnNext("Connection lost (max retries)");
                 await StopInternalAsync();
                 return;
             }
 
-            _reconnectCount++;
-            var delaySec = Math.Min(2 * _reconnectCount, 10);
-            _statusMessage.OnNext($"Reconnecting ({_reconnectCount})...");
-            await Task.Delay(TimeSpan.FromSeconds(delaySec));
+            _statusMessage.OnNext($"Reconnecting ({_reconnectBudget.Attempts})...");
+            await Task.Delay(delay.Value);
             if (!_isListening.Value) return;
 
             await TeardownSocketAsync();
             CleanupCapture();
-            await ConnectAndStartAsync(_currentDeviceName);
+            if (!await ConnectAndStartAsync(_currentDeviceName))
+            {
+                _isReconnecting = false;
+                _ = Task.Run(AttemptReconnectAsync);
+            }
         }
         catch (Exception ex)
         {
@@ -435,6 +445,7 @@ public sealed class ElevenLabsTranscriptionService : ITranscriptionService
         }
         else
         {
+            if (_sending) FlushAudio();
             _sending = false;
             _preRoll.Enqueue((pcmBytes, durMs));
             _preRollMs += durMs;
@@ -444,6 +455,18 @@ public sealed class ElevenLabsTranscriptionService : ITranscriptionService
     }
 
     private void SendAudio(byte[] pcmBytes)
+    {
+        foreach (var chunk in _chunkBuffer.Add(pcmBytes))
+            SendChunk(chunk);
+    }
+
+    private void FlushAudio()
+    {
+        if (_chunkBuffer.Flush() is { } tail)
+            SendChunk(tail);
+    }
+
+    private void SendChunk(byte[] pcmBytes)
     {
         var ws = _ws;
         if (ws is null || ws.State != WebSocketState.Open) return;

@@ -235,6 +235,12 @@ public sealed class Theme
     public ThemeRegion? BodyRegion { get; set; }
     public ThemeRegion? FooterRegion { get; set; }
 
+    /// <summary>Where the on-screen timer shows while slides stay live. Null = no Timer box; the timer
+    /// then only appears when started full screen.</summary>
+    public ThemeRegion? TimerRegion { get; set; }
+    public double TimerFontSize { get; set; } = 72;
+    public string TimerColor { get; set; } = "#FFFFFFFF";
+
     /// <summary>True once the layer editor has saved explicit regions (including deletions).</summary>
     public bool UsesLayerEditor { get; set; }
 
@@ -296,6 +302,7 @@ public sealed class Theme
         clone.TitleRegion = TitleRegion?.Clone();
         clone.BodyRegion = BodyRegion?.Clone();
         clone.FooterRegion = FooterRegion?.Clone();
+        clone.TimerRegion = TimerRegion?.Clone();
         clone.Shapes = Shapes.Select(s => s.Clone()).ToList();
         return clone;
     }

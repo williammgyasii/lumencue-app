@@ -52,7 +52,8 @@ public static class ProgramEmptyHint
 {
     public enum Workspace { Bible, Songs, Media, Notes }
 
-    public static bool IsVisible(bool slideLive, bool mediaLive) => !slideLive && !mediaLive;
+    public static bool IsVisible(bool slideLive, bool mediaLive, bool backgroundLive) =>
+        !slideLive && !mediaLive && !backgroundLive;
 
     public static string Detail(Workspace workspace) => workspace switch
     {

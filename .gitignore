@@ -36,3 +36,5 @@ NET.json
 ASV.json
 *.bible.json
 .hosted-bibles/
+
+.DS_Store

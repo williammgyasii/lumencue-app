@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:vm="using:ChurchProjection.UI.ViewModels"
+        xmlns:icons="clr-namespace:Material.Icons.Avalonia;assembly=Material.Icons.Avalonia"
         x:Class="ChurchProjection.UI.Views.SignInWindow"
         x:DataType="vm:SignInViewModel"
         Title="Sign in — LumenCue"
@@ -53,7 +54,21 @@
 
       <StackPanel Spacing="6">
         <TextBlock Classes="lbl" Text="Password" />
-        <TextBox Text="{Binding Password}" PasswordChar="•" Watermark="Branch password" />
+        <TextBox x:Name="PasswordBox" Text="{Binding Password}" PasswordChar="•" Watermark="Branch password">
+          <TextBox.InnerRightContent>
+            <ToggleButton x:Name="RevealPasswordToggle" Background="Transparent" BorderThickness="0"
+                          Padding="8,0" Margin="0,0,4,0" Cursor="Hand" Focusable="False"
+                          IsChecked="{Binding #PasswordBox.RevealPassword, Mode=TwoWay}"
+                          ToolTip.Tip="Show or hide the password">
+              <Panel>
+                <icons:MaterialIcon Kind="EyeOutline" Width="18" Height="18" Foreground="#959DAB"
+                                    IsVisible="{Binding !#RevealPasswordToggle.IsChecked}" />
+                <icons:MaterialIcon Kind="EyeOffOutline" Width="18" Height="18" Foreground="#959DAB"
+                                    IsVisible="{Binding #RevealPasswordToggle.IsChecked}" />
+              </Panel>
+            </ToggleButton>
+          </TextBox.InnerRightContent>
+        </TextBox>
       </StackPanel>
 
       <TextBlock Text="{Binding Error}" Foreground="#EF6B6B" FontSize="12.5"

@@ -86,19 +86,25 @@ public class ProgramEmptyHintTests
     [Fact]
     public void Hides_when_a_slide_is_live()
     {
-        Assert.False(ProgramEmptyHint.IsVisible(slideLive: true, mediaLive: false));
+        Assert.False(ProgramEmptyHint.IsVisible(slideLive: true, mediaLive: false, backgroundLive: false));
     }
 
     [Fact]
     public void Hides_when_media_is_live()
     {
-        Assert.False(ProgramEmptyHint.IsVisible(slideLive: false, mediaLive: true));
+        Assert.False(ProgramEmptyHint.IsVisible(slideLive: false, mediaLive: true, backgroundLive: false));
+    }
+
+    [Fact]
+    public void Hides_when_only_a_live_background_is_playing()
+    {
+        Assert.False(ProgramEmptyHint.IsVisible(slideLive: false, mediaLive: false, backgroundLive: true));
     }
 
     [Fact]
     public void Shows_mode_specific_detail_when_blank()
     {
-        Assert.True(ProgramEmptyHint.IsVisible(slideLive: false, mediaLive: false));
+        Assert.True(ProgramEmptyHint.IsVisible(slideLive: false, mediaLive: false, backgroundLive: false));
         Assert.Equal("Click a clip to send it live", ProgramEmptyHint.Detail(ProgramEmptyHint.Workspace.Media));
         Assert.Equal("Double-click a verse to go live", ProgramEmptyHint.Detail(ProgramEmptyHint.Workspace.Bible));
     }

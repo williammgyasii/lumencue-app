@@ -65,40 +65,51 @@
                       IsVisible="{Binding FooterBoxVisible}" Opacity="0.9">
                 <TextBlock Text="Footer" Foreground="#9AA3B2" FontSize="10" Margin="4,2" />
               </Border>
+              <Border Classes="regionBox" Tag="Timer" PointerPressed="OnRegionBoxPressed"
+                      Canvas.Left="{Binding TimerBoxX}" Canvas.Top="{Binding TimerBoxY}"
+                      Width="{Binding TimerBoxW}" Height="{Binding TimerBoxH}"
+                      IsVisible="{Binding TimerBoxVisible}" Opacity="0.9">
+                <TextBlock Text="Timer" Foreground="#9AA3B2" FontSize="10" Margin="4,2" />
+              </Border>
 
               <Grid Canvas.Left="{Binding SelBoxX}" Canvas.Top="{Binding SelBoxY}"
                     Width="{Binding SelBoxW}" Height="{Binding SelBoxH}"
                     IsVisible="{Binding HasSelectionHandles}">
-                <Thumb Classes="move" DragDelta="OnMoveThumb" />
+                <Thumb Classes="move" DragDelta="OnMoveThumb" DragCompleted="OnMoveCompleted" />
                 <Border BorderBrush="#22D3EE" BorderThickness="1" IsHitTestVisible="False" />
                 <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="0,-21,0,0"
                         Background="#E60E7490" CornerRadius="3" Padding="6,1" IsHitTestVisible="False">
                   <TextBlock Text="{Binding SelSizeLabel}" FontSize="10.5" FontWeight="SemiBold" Foreground="White" />
                 </Border>
-                <Thumb Classes="handle" Tag="tl" DragDelta="OnResizeThumb"
+                <Thumb Classes="handle" Tag="tl" DragStarted="OnResizeStarted" DragDelta="OnResizeThumb"
                        HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-5,-5,0,0" />
-                <Thumb Classes="handle" Tag="t" DragDelta="OnResizeThumb"
+                <Thumb Classes="handle" Tag="t" DragStarted="OnResizeStarted" DragDelta="OnResizeThumb"
                        HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,-5,0,0" />
-                <Thumb Classes="handle" Tag="tr" DragDelta="OnResizeThumb"
+                <Thumb Classes="handle" Tag="tr" DragStarted="OnResizeStarted" DragDelta="OnResizeThumb"
                        HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-5,-5,0" />
-                <Thumb Classes="handle" Tag="l" DragDelta="OnResizeThumb"
+                <Thumb Classes="handle" Tag="l" DragStarted="OnResizeStarted" DragDelta="OnResizeThumb"
                        HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-5,0,0,0" />
-                <Thumb Classes="handle" Tag="r" DragDelta="OnResizeThumb"
+                <Thumb Classes="handle" Tag="r" DragStarted="OnResizeStarted" DragDelta="OnResizeThumb"
                        HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,-5,0" />
-                <Thumb Classes="handle" Tag="bl" DragDelta="OnResizeThumb"
+                <Thumb Classes="handle" Tag="bl" DragStarted="OnResizeStarted" DragDelta="OnResizeThumb"
                        HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="-5,0,0,-5" />
-                <Thumb Classes="handle" Tag="b" DragDelta="OnResizeThumb"
+                <Thumb Classes="handle" Tag="b" DragStarted="OnResizeStarted" DragDelta="OnResizeThumb"
                        HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,-5" />
-                <Thumb Classes="handle" Tag="br" DragDelta="OnResizeThumb"
+                <Thumb Classes="handle" Tag="br" DragStarted="OnResizeStarted" DragDelta="OnResizeThumb"
                        HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,-5,-5" />
               </Grid>
+
+              <Border Canvas.Left="{Binding GuideVX}" Canvas.Top="0" Width="1" Height="{Binding EditorCanvasHeight}"
+                      Background="#F472B6" IsVisible="{Binding ShowGuideV}" IsHitTestVisible="False" />
+              <Border Canvas.Left="0" Canvas.Top="{Binding GuideHY}" Width="{Binding EditorCanvasWidth}" Height="1"
+                      Background="#F472B6" IsVisible="{Binding ShowGuideH}" IsHitTestVisible="False" />
             </Canvas>
           </Panel>
         </Border>
       </Panel>
 
       <TextBlock Grid.Row="1" Margin="0,0,0,12"
-                 Text="Click empty canvas for theme settings · click an object to edit it · drag handles to resize"
+                 Text="Click empty canvas for theme settings · click an object to edit it · drag handles to resize · hold Shift to snap or keep proportions, Option to resize from the centre"
                  Foreground="#5C6470" FontSize="11" TextWrapping="Wrap"
                  HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="540" />
     </Grid>

@@ -42,6 +42,12 @@ public partial class SongEditorWindow : Window
             vm.MoveDownCommand.Execute(s).Subscribe();
     }
 
+    private void OnDuplicateClicked(object? sender, RoutedEventArgs e)
+    {
+        if (DataContext is SongEditorViewModel vm && (sender as Control)?.DataContext is SongSectionVm s)
+            vm.DuplicateSectionCommand.Execute(s).Subscribe();
+    }
+
     private void OnDeleteClicked(object? sender, RoutedEventArgs e)
     {
         if (DataContext is SongEditorViewModel vm && (sender as Control)?.DataContext is SongSectionVm s)

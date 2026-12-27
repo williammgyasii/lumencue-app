@@ -184,7 +184,7 @@ public class TranscriptionViewModel : ViewModelBase
     {
         if (item is null) return;
 
-        var existing = Bookmarks.FirstOrDefault(b => b.ContentId == item.ContentId);
+        var existing = Bookmarks.FirstOrDefault(b => BookmarkStore.IsSame(b, item.ContentId, item.Footer));
         if (existing is not null)
         {
             RemoveBookmark(existing);
@@ -203,23 +203,17 @@ public class TranscriptionViewModel : ViewModelBase
             IsBookmarked = true,
         });
 
-        SyncBookmarkFlag(item.ContentId, true);
+        SyncBookmarkFlag(item, true);
         HasBookmarks = Bookmarks.Count > 0;
     }
 
     /// <summary>Pins a verse without toggling — used when bookmarking from the scripture list, where
-    /// the source item doesn't track its own pinned state. A duplicate id is ignored.</summary>
+    /// the source item doesn't track its own pinned state. A verse already pinned moves to the top.</summary>
     public void AddBookmark(SuggestionItem? item)
     {
         if (item is null) return;
-        if (Bookmarks.Any(b => b.ContentId == item.ContentId))
-        {
-            SyncBookmarkFlag(item.ContentId, true);
-            return;
-        }
-
-        Bookmarks.Insert(0, item);
-        SyncBookmarkFlag(item.ContentId, true);
+        BookmarkStore.AddOrMoveToTop(Bookmarks, item);
+        SyncBookmarkFlag(item, true);
         HasBookmarks = Bookmarks.Count > 0;
     }
 
@@ -227,18 +221,18 @@ public class TranscriptionViewModel : ViewModelBase
     {
         if (item is null) return;
 
-        var existing = Bookmarks.FirstOrDefault(b => b.ContentId == item.ContentId);
+        var existing = Bookmarks.FirstOrDefault(b => BookmarkStore.IsSame(b, item.ContentId, item.Footer));
         if (existing is not null)
             Bookmarks.Remove(existing);
 
-        SyncBookmarkFlag(item.ContentId, false);
+        SyncBookmarkFlag(item, false);
         HasBookmarks = Bookmarks.Count > 0;
     }
 
-    // Keep any live suggestion sharing this id in sync so the star reflects the pinned state.
-    private void SyncBookmarkFlag(string contentId, bool bookmarked)
+    // Keep any live suggestion for this verse and translation in sync so the star reflects the pinned state.
+    private void SyncBookmarkFlag(SuggestionItem bookmark, bool bookmarked)
     {
-        foreach (var s in Suggestions.Where(s => s.ContentId == contentId))
+        foreach (var s in Suggestions.Where(s => BookmarkStore.IsSame(s, bookmark.ContentId, bookmark.Footer)))
             s.IsBookmarked = bookmarked;
     }
 
@@ -321,6 +315,20 @@ public class TranscriptionViewModel : ViewModelBase
             .Skip(1)
             .Throttle(GainPersistDebounce)
             .Subscribe(value => _ = PersistMicSensitivityAsync(value));
+
+        Bookmarks.CollectionChanged += (_, _) => _ = PersistBookmarksAsync(BookmarkStore.Serialize(Bookmarks));
+    }
+
+    private async Task PersistBookmarksAsync(string value)
+    {
+        try
+        {
+            await _settings.SetAsync(BookmarkStore.SettingKey, value);
+        }
+        catch (Exception ex)
+        {
+            Log.Warning(ex, "Failed to save bookmarks");
+        }
     }
 
     private async Task PersistMicSensitivityAsync(double value)
@@ -351,6 +359,11 @@ public class TranscriptionViewModel : ViewModelBase
         {
             MicSensitivity = gain;
         }
+
+        foreach (var bookmark in BookmarkStore.Parse(await _settings.GetAsync(BookmarkStore.SettingKey)))
+            if (!Bookmarks.Any(b => BookmarkStore.IsSame(b, bookmark.ContentId, bookmark.Footer)))
+                Bookmarks.Add(bookmark);
+        HasBookmarks = Bookmarks.Count > 0;
     }
 
     private async Task ToggleListening()
@@ -447,7 +460,7 @@ public class TranscriptionViewModel : ViewModelBase
                 Footer = match.Footer,
                 Score = match.Score,
                 MatchType = match.MatchType,
-                IsBookmarked = Bookmarks.Any(b => b.ContentId == match.ContentId),
+                IsBookmarked = Bookmarks.Any(b => BookmarkStore.IsSame(b, match.ContentId, match.Footer)),
             });
 
             // Trim the oldest (bottom) entries when over the cap.

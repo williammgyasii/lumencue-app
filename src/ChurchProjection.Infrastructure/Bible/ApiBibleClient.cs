@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using ChurchProjection.Core.Bible;
 using ChurchProjection.Core.Models.Content;
+using ChurchProjection.Core.Parsing;
 using ChurchProjection.Core.Services;
 using Serilog;
 
@@ -13,14 +14,6 @@ public partial class ApiBibleClient : IBibleApiService
     private const int OpenEndedVerse = 999;
 
     private readonly HttpClient _http;
-
-    // Matches a verse-number marker, including a grouped span like "[1-3]" that paraphrase
-    // translations (MSG, sometimes AMP/NLT) emit when several verses are merged into one block.
-    [GeneratedRegex(@"\[(\d+)(?:-(\d+))?\]")]
-    private static partial Regex VerseMarkerRegex();
-
-    // Guards against a malformed marker (e.g. "[1-200]") fanning out into an absurd number of rows.
-    private const int MaxGroupSpan = 50;
 
     // Confirmed bible_ids for the API.Bible Pro plan (verified live against /v1/bibles).
     private static readonly Dictionary<string, string> TranslationIds = new(StringComparer.OrdinalIgnoreCase)
@@ -183,24 +176,15 @@ public partial class ApiBibleClient : IBibleApiService
     /// </summary>
     public static List<ScripturePassage> ParseChapterContent(string content, string book, int chapter, string translation, string chapterId)
     {
-        var matches = VerseMarkerRegex().Matches(content);
+        var matches = GroupedVerseMarkers.Marker.Matches(content);
         if (matches.Count == 0)
             return [];
 
         var verses = new List<ScripturePassage>(matches.Count);
+        var seen = new HashSet<int>();
         for (int i = 0; i < matches.Count; i++)
         {
-            if (!int.TryParse(matches[i].Groups[1].Value, out var verseStart))
-                continue;
-
-            var verseEnd = verseStart;
-            if (matches[i].Groups[2].Success
-                && int.TryParse(matches[i].Groups[2].Value, out var groupEnd)
-                && groupEnd >= verseStart
-                && groupEnd - verseStart <= MaxGroupSpan)
-            {
-                verseEnd = groupEnd;
-            }
+            var (verseStart, verseEnd) = GroupedVerseMarkers.Span(matches[i]);
 
             var textStart = matches[i].Index + matches[i].Length;
             var textEnd = i + 1 < matches.Count ? matches[i + 1].Index : content.Length;
@@ -210,6 +194,7 @@ public partial class ApiBibleClient : IBibleApiService
 
             for (var verseNum = verseStart; verseNum <= verseEnd; verseNum++)
             {
+                if (!seen.Add(verseNum)) continue;
                 verses.Add(new ScripturePassage
                 {
                     Translation = translation,
@@ -232,7 +217,7 @@ public partial class ApiBibleClient : IBibleApiService
     private static string CleanText(string raw)
     {
         var text = Regex.Replace(raw, @"\s+", " ").Trim();
-        text = Regex.Replace(text, @"\[\d+(?:-\d+)?\]", "");
+        text = GroupedVerseMarkers.Marker.Replace(text, "");
         text = Regex.Replace(text, @"^[¶\s]+", "");
         return text.Trim();
     }

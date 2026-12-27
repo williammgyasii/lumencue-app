@@ -63,6 +63,28 @@ public static class OperatorWorkspaceChrome
         return width < ScriptureCardMinWidth ? ScriptureCardMinWidth : width;
     }
 
+    /// <summary>How many Now Singing cards fit a row at the slider's size (at least one).</summary>
+    public static int NowSingingColumns(double paneWidth, double sliderScale, double baseCardWidth)
+    {
+        var inner = paneWidth - ScriptureListPaddingX - ScriptureRowSlack;
+        var slot = baseCardWidth * sliderScale + ScriptureCardMarginX;
+        var columns = (int)Math.Floor(inner / slot);
+        return columns < 1 ? 1 : columns;
+    }
+
+    /// <summary>
+    /// The card scale that makes that many cards fill the row, so the slider picks how many fit and
+    /// the leftover width is shared out instead of left as a gap on the right.
+    /// </summary>
+    public static double NowSingingFitScale(double paneWidth, double sliderScale, double baseCardWidth)
+    {
+        if (paneWidth <= 0) return sliderScale;
+        var inner = paneWidth - ScriptureListPaddingX - ScriptureRowSlack;
+        var columns = NowSingingColumns(paneWidth, sliderScale, baseCardWidth);
+        var width = Math.Floor(inner / columns) - ScriptureCardMarginX;
+        return width <= 0 ? sliderScale : width / baseCardWidth;
+    }
+
     public static double ProgramPreviewMaxHeight(double railHeight)
     {
         if (railHeight <= 0) return 0;

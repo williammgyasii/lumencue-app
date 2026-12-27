@@ -68,4 +68,37 @@ public class ThemePlacementTests
         var (x, _) = ThemePlacement.ClampPosition(5000, 800, 800, 300, CanvasW, CanvasH, allowBleed: true);
         Assert.Equal(CanvasW - Margin, x, Tol); // 1860: left 60px remain visible
     }
+
+    // ── Centre buttons ──────────────────────────────────────────────────────────────────────
+
+    [Fact]
+    public void When_centre_horizontally_is_clicked_then_the_box_sits_midway_across_and_keeps_its_height_position()
+    {
+        var (x, y) = ThemePlacement.Center(100, 820, 1600, 200, CanvasW, CanvasH, horizontally: true, vertically: false);
+        Assert.Equal(160, x, Tol);
+        Assert.Equal(820, y, Tol);
+    }
+
+    [Fact]
+    public void When_centre_vertically_is_clicked_then_the_box_sits_midway_down_and_keeps_its_side_position()
+    {
+        var (x, y) = ThemePlacement.Center(100, 820, 1600, 200, CanvasW, CanvasH, horizontally: false, vertically: true);
+        Assert.Equal(100, x, Tol);
+        Assert.Equal(440, y, Tol);
+    }
+
+    [Fact]
+    public void When_centre_on_screen_is_clicked_then_the_box_sits_in_the_middle_of_the_screen()
+    {
+        var (x, y) = ThemePlacement.Center(0, 0, 600, 200, CanvasW, CanvasH, horizontally: true, vertically: true);
+        Assert.Equal(660, x, Tol);
+        Assert.Equal(440, y, Tol);
+    }
+
+    [Fact]
+    public void When_a_graphic_wider_than_the_screen_is_centred_then_it_hangs_off_both_sides_equally()
+    {
+        var (x, _) = ThemePlacement.Center(0, 0, 2120, 1080, CanvasW, CanvasH, horizontally: true, vertically: false);
+        Assert.Equal(-100, x, Tol);
+    }
 }

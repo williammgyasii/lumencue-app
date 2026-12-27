@@ -30,8 +30,34 @@ public sealed class SpokenReferenceBuilder
     // field (not a per-utterance local) so a range split across pauses — "verse one to" … (pause) …
     // "five" — still attaches the trailing number as the range end.
     private bool _expectRangeEnd;
+    // True while the last word read was the verse number, so only "verse 3 to 20" makes a range and
+    // the "to" in "you are to count… 20 years old" does not. Kept across pauses like the above.
+    private bool _afterVerseNumber;
+    // False when the book was heard only as an everyday word or a name ("a song", "Deacon John"): it waits for
+    // a chapter before anything is shown.
+    private bool _bookCued;
     private DateTimeOffset _lastUpdate = DateTimeOffset.MinValue;
+
+    private static readonly HashSet<string> EverydayBookWords = new(StringComparer.Ordinal)
+    {
+        "song", "songs", "job", "mark", "acts", "numbers", "judges", "kings", "revelation", "lamentations",
+        // Also people's names ("Deacon John").
+        "john", "james", "jude",
+    };
     private string? _lastEmittedId;
+
+    /// <summary>True when the last reference returned was only a book name, shown as its opening verse.</summary>
+    public bool LastWasBookOnly { get; private set; }
+
+    /// <summary>
+    /// True when the last reference's verse was read out well after its chapter, and the book was
+    /// only mentioned in passing ("in Genesis chapter 1, everything… Verse 2"), not turned to.
+    /// The chapter on screen is then a better guess than the one mentioned.
+    /// </summary>
+    public bool LastVerseWasLoose { get; private set; }
+
+    private bool _bookTurnedTo;
+    private bool _verseLoose;
 
     public SpokenReferenceBuilder(TimeSpan? timeout = null)
         => _timeout = timeout ?? TimeSpan.FromSeconds(30);
@@ -49,6 +75,10 @@ public sealed class SpokenReferenceBuilder
         _verse = 0;
         _verseEnd = 0;
         _expectRangeEnd = false;
+        _afterVerseNumber = false;
+        _bookCued = false;
+        _bookTurnedTo = false;
+        _verseLoose = false;
         _lastEmittedId = null;
     }
 
@@ -86,6 +116,10 @@ public sealed class SpokenReferenceBuilder
                 reference = new ScriptureReference(_book, _chapter, VerseStart: 1, VerseEnd: ScriptureReference.WholeChapterSentinel);
                 id = $"{_book}|{_chapter}|chapter";
             }
+            else if (!_bookCued)
+            {
+                return null;
+            }
             else
             {
                 // Only the book has been named so far ("let's go to Matthew"). Surface its opening verse
@@ -98,6 +132,8 @@ public sealed class SpokenReferenceBuilder
 
             if (id == _lastEmittedId) return null; // nothing new to show
             _lastEmittedId = id;
+            LastWasBookOnly = !hasChapter;
+            LastVerseWasLoose = hasVerse && _verseLoose;
             return reference;
         }
     }
@@ -112,9 +148,27 @@ public sealed class SpokenReferenceBuilder
         var tokens = normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var changed = false;
         var expect = Expect.Auto;
+        // An everyday word ("acts", "john") only counts as a book when a number or "chapter"
+        // comes straight after it; otherwise later numbers would be glued onto a plain word.
+        var uncuedBookWaiting = false;
+        var chapterAt = -1;
 
         for (var i = 0; i < tokens.Length; i++)
         {
+            if (uncuedBookWaiting)
+            {
+                uncuedBookWaiting = false;
+                if (tokens[i] is "chapter" or "verse" or "verses" || TryReadNumber(tokens[i], out _))
+                    _bookCued = true;
+                else
+                    ClearLocked();
+            }
+
+            var afterVerseNumber = _afterVerseNumber;
+            var rangeEndArmed = _expectRangeEnd;
+            _afterVerseNumber = false;
+            _expectRangeEnd = false;
+
             // Try to read a book name spanning up to three tokens ("song of solomon", "1 john").
             var (book, consumed) = TryReadBook(tokens, i);
             if (book is not null)
@@ -125,10 +179,15 @@ public sealed class SpokenReferenceBuilder
                     _book = book;
                     _lastEmittedId = null;
                 }
+                _bookCued = consumed > 1
+                    || !EverydayBookWords.Contains(tokens[i])
+                    || (i > 0 && tokens[i - 1] is "to" or "of");
                 // Naming the book (even the same one) restarts positional chapter/verse filling for
                 // this utterance, so restating "Psalm 23" re-reads 23 as the chapter rather than
                 // appending it as a verse. The dedupe id is kept for the same book so an identical
                 // restatement is not surfaced twice.
+                _bookTurnedTo = i > 0 && tokens[i - 1] is "to";
+                _verseLoose = false;
                 _chapter = 0;
                 _verse = 0;
                 _verseEnd = 0;
@@ -136,6 +195,7 @@ public sealed class SpokenReferenceBuilder
                 expect = Expect.Chapter;
                 changed = true;
                 _lastUpdate = now;
+                uncuedBookWaiting = !_bookCued;
                 i += consumed - 1;
                 continue;
             }
@@ -144,44 +204,49 @@ public sealed class SpokenReferenceBuilder
             if (word is "chapter") { expect = Expect.Chapter; continue; }
             if (word is "verse" or "verses") { expect = Expect.Verse; continue; }
 
-            // A range connector after a known start verse arms the next number as the range end
+            // A range connector straight after the start verse arms the very next word as the range end
             // ("verse one to seven", "verses one through seven", "1-7" → "1 to 7").
             if (word is "to" or "through" or "thru")
             {
-                if (_verse > 0) { _expectRangeEnd = true; _lastUpdate = now; }
+                if (afterVerseNumber && _verse > 0) { _expectRangeEnd = true; _lastUpdate = now; }
                 continue;
             }
 
             if (TryReadNumber(word, out var n))
             {
-                if (_book is null) { expect = Expect.Auto; _expectRangeEnd = false; continue; } // never fabricate from a stray number
+                if (_book is null) { expect = Expect.Auto; continue; } // never fabricate from a stray number
 
-                if (_expectRangeEnd && _verse > 0)
+                if (rangeEndArmed && _verse > 0)
                 {
                     if (IsPlausibleVerse(n) && n > _verse) { _verseEnd = n; changed = true; _lastUpdate = now; }
-                    _expectRangeEnd = false;
                     expect = Expect.Auto;
                     continue;
                 }
 
                 if (expect == Expect.Verse && _chapter > 0)
                 {
-                    if (IsPlausibleVerse(n) && n != _verse) { _verse = n; _verseEnd = 0; _expectRangeEnd = false; changed = true; _lastUpdate = now; }
+                    if (IsPlausibleVerse(n) && n != _verse) { _verse = n; _verseEnd = 0; changed = true; _lastUpdate = now; _verseLoose = IsLoose(i, chapterAt); }
                 }
                 else if (_chapter == 0)
                 {
-                    if (IsPlausibleChapter(n)) { _chapter = n; changed = true; _lastUpdate = now; }
+                    if (IsPlausibleChapter(n)) { _chapter = n; changed = true; _lastUpdate = now; chapterAt = i; }
                 }
                 else if (_verse == 0)
                 {
-                    if (IsPlausibleVerse(n)) { _verse = n; _expectRangeEnd = false; changed = true; _lastUpdate = now; }
+                    if (IsPlausibleVerse(n)) { _verse = n; changed = true; _lastUpdate = now; _verseLoose = IsLoose(i, chapterAt); }
                 }
+                _afterVerseNumber = _verse > 0 && n == _verse;
                 expect = Expect.Auto;
             }
         }
 
+        if (uncuedBookWaiting) ClearLocked();
         return changed;
     }
+
+    // "chapter 1 verse 3" and "1 3" keep the verse within two words of its chapter.
+    private bool IsLoose(int verseAt, int chapterAt)
+        => !_bookTurnedTo && (chapterAt < 0 || verseAt - chapterAt > 2);
 
     private static (string? Book, int Consumed) TryReadBook(string[] tokens, int start)
     {

@@ -113,6 +113,7 @@
                      MinFontSize="{Binding BodyRegion.MinFontSize}"
                      MaxFontSize="{Binding BodyRegion.MaxFontSize}"
                      LineSpacing="{Binding BodyRegion.LineSpacing}"
+                     HighlightPhrase="{Binding Word.Phrase, Mode=OneWay}"
                      OutlineBrush="{Binding OutlineBrush}"
                      OutlineThickness="{Binding OutlineThickness}"
                      Effect="{Binding TextShadow}"
@@ -146,6 +147,30 @@
                      HorizontalAlignment="Stretch" />
         </Grid>
 
+        <!-- TIMER region (on top of the text, shows only while the timer runs) -->
+        <Grid Canvas.Left="{Binding TimerRegion.X}" Canvas.Top="{Binding TimerRegion.Y}"
+              Width="{Binding TimerRegion.Width}" Height="{Binding TimerRegion.Height}"
+              ClipToBounds="True"
+              IsVisible="{Binding TimerRegion.Visible}">
+          <Border Background="{Binding TimerRegion.BackgroundBrush}" CornerRadius="{Binding TimerRegion.BackgroundCorner}" ClipToBounds="True" />
+          <controls:OutlinedTextBlock Text="{Binding TimerRegion.DisplayText}"
+                     Margin="{Binding TimerRegion.TextPadding}"
+                     FontFamily="{Binding TitleFontFamily}"
+                     FontSize="{Binding TimerFontSize}"
+                     FontWeight="{Binding FontWeight}"
+                     Foreground="{Binding TimerBrush}"
+                     TextAlignment="{Binding TimerRegion.TextAlign}"
+                     AutoFit="{Binding TimerRegion.AutoFit}"
+                     MinFontSize="{Binding TimerRegion.MinFontSize}"
+                     MaxFontSize="{Binding TimerRegion.MaxFontSize}"
+                     LineSpacing="{Binding TimerRegion.LineSpacing}"
+                     OutlineBrush="{Binding OutlineBrush}"
+                     OutlineThickness="{Binding OutlineThickness}"
+                     Effect="{Binding TextShadow}"
+                     VerticalAlignment="{Binding TimerRegion.VAlign}"
+                     HorizontalAlignment="Stretch" />
+        </Grid>
+
       </Canvas>
     </Viewbox>
 
@@ -156,6 +181,31 @@
       <Image Source="{Binding AnnouncementImage}"
              Stretch="Uniform" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" />
     </Panel>
+
+    <!-- Word strip: a Hebrew/Greek word under the live verse, drawn over the verse's bottom edge. -->
+    <Viewbox Stretch="Uniform" IsVisible="{Binding ShowWord}">
+      <Panel Width="1920" Height="1080">
+        <Border VerticalAlignment="Bottom" HorizontalAlignment="Stretch" Background="#E60B0D12"
+                BorderBrush="#38BDF8" BorderThickness="0,3,0,0" Padding="56,10,56,12">
+          <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="40">
+            <TextBlock Grid.Column="0" Text="{Binding Word.Original, FallbackValue=''}" Foreground="#7DD3FC"
+                       FontSize="132" VerticalAlignment="Center" MaxWidth="660" TextTrimming="CharacterEllipsis" />
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+              <TextBlock FontSize="76" FontWeight="SemiBold" Foreground="#E6E9EE"
+                         TextWrapping="Wrap" MaxLines="1" TextTrimming="CharacterEllipsis">
+                <Run Text="{Binding Word.Transliteration, Mode=OneWay, FallbackValue=''}" Foreground="White" FontSize="84" FontStyle="Italic" />
+                <Run Text="   " />
+                <Run Text="{Binding Word.English, Mode=OneWay, StringFormat='“{0}”', FallbackValue=''}" />
+              </TextBlock>
+              <TextBlock Text="{Binding Word.Root, FallbackValue=''}" Foreground="#E6E9EE" FontSize="54"
+                         FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <TextBlock Grid.Column="2" Text="STEP Bible" Foreground="#6E7682" FontSize="26"
+                       VerticalAlignment="Bottom" />
+          </Grid>
+        </Border>
+      </Panel>
+    </Viewbox>
 
     <!-- LAYER 4 — Overlay: a persistent logo / watermark that survives slide & media changes. Positioned
          in 1920x1080 canvas space (so it scales with the output) and anchored to a chosen corner/center. -->

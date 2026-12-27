@@ -56,6 +56,9 @@ public class ContentLibraryService : IContentLibraryService
         return await _scriptureRepo.UpsertAsync(fetched).ConfigureAwait(false);
     }
 
+    public Task<List<ScripturePassage>> GetAllVersesAsync(string translation, CancellationToken cancellationToken = default)
+        => _scriptureRepo.GetAllVersesAsync(translation);
+
     public async Task<List<ScripturePassage>> GetOrFetchVersesAsync(ScriptureReference reference, string translation = "BSB", bool localOnly = false, CancellationToken cancellationToken = default)
     {
         var key = ChapterKey(translation, reference.Book, reference.Chapter);

@@ -52,10 +52,18 @@ public class ContentSearchViewModel : ViewModelBase
         set => this.RaiseAndSetIfChanged(ref _selectedItem, value);
     }
 
+    /// <summary>
+    /// The picker's ComboBox writes null while its list is rebuilt; ignoring blanks keeps the last
+    /// real translation so a chapter fetched in that moment still has one.
+    /// </summary>
     public string SelectedTranslation
     {
         get => _selectedTranslation;
-        set => this.RaiseAndSetIfChanged(ref _selectedTranslation, value);
+        set
+        {
+            if (string.IsNullOrWhiteSpace(value)) return;
+            this.RaiseAndSetIfChanged(ref _selectedTranslation, value);
+        }
     }
 
     public ObservableCollection<string> AvailableTranslations { get; } = new(BiblePickerTranslations.OfferedCodes);
@@ -200,7 +208,7 @@ public class ContentSearchViewModel : ViewModelBase
         ClearBrowse();
         ResetResults();
         var songs = await _contentLibrary.GetAllSongsAsync();
-        foreach (var song in songs)
+        foreach (var song in SongListOrder.NewestFirst(songs))
             AddSongSections(song);
     }
 

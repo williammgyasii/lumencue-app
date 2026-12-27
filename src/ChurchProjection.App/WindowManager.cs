@@ -135,6 +135,40 @@ public class WindowManager
             });
 
         ApplyAllOutputs();
+
+        _operatorWindow.Screens.Changed += (_, _) =>
+            Avalonia.Threading.Dispatcher.UIThread.Post(OnScreensChanged);
+    }
+
+    /// <summary>
+    /// A display was unplugged or plugged back in. macOS moves a window from an unplugged display onto
+    /// the laptop screen, where a full-screen topmost projector would cover everything, so its window
+    /// closes; the output stays switched on and reopens when that display returns.
+    /// </summary>
+    private void OnScreensChanged()
+    {
+        if (_operatorWindow is null) return;
+        var connected = _operatorWindow.Screens.All.Select(s => s.Bounds).ToList();
+        Log.Information("Displays changed: {Count} connected", connected.Count);
+
+        foreach (var row in _operatorVm.Outputs.Where(o => o.Kind == OutputKind.Display && o.Display is not null))
+        {
+            var d = row.Display!;
+            var present = connected.Any(b => b.X == d.X && b.Y == d.Y && b.Width == d.Width && b.Height == d.Height);
+            if (!present)
+            {
+                if (_windows.Remove(row.Key, out var gone))
+                {
+                    gone.Window.Close();
+                    gone.ViewModel.Dispose();
+                    Log.Information("Screen '{Name}' disconnected; projector window closed", row.Name);
+                }
+            }
+            else if (!_windows.ContainsKey(row.Key))
+            {
+                ApplyDisplay(row);
+            }
+        }
     }
 
     private void ApplySavedLayout(List<OutputState> saved, List<DisplayOption> displays)

@@ -59,6 +59,9 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
     public ReactiveCommand<Unit, Unit> BringForwardCommand { get; }
     public ReactiveCommand<Unit, Unit> SendBackwardCommand { get; }
     public ReactiveCommand<Unit, Unit> SendToBackCommand { get; }
+    public ReactiveCommand<Unit, Unit> CenterHorizontallyCommand { get; }
+    public ReactiveCommand<Unit, Unit> CenterVerticallyCommand { get; }
+    public ReactiveCommand<Unit, Unit> CenterOnScreenCommand { get; }
 
     public ReactiveCommand<Unit, Unit> ShowElementInspectorCommand { get; }
     public ReactiveCommand<Unit, Unit> ShowThemeInspectorTabCommand { get; }
@@ -89,7 +92,8 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
         private set => this.RaiseAndSetIfChanged(ref _showSaveSuccess, value);
     }
 
-    public ThemeStudioViewModel(IThemeService themes, ILiveBackgroundService? liveBackground = null, IThemeAssetStore? assetStore = null)
+    public ThemeStudioViewModel(IThemeService themes, ILiveBackgroundService? liveBackground = null, IThemeAssetStore? assetStore = null,
+        SlideType liveSlideType = SlideType.Blank)
     {
         _themes = themes;
         _assetStore = assetStore;
@@ -103,7 +107,7 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
 
         RefreshThemeNames();
 
-        var first = _themes.Themes.FirstOrDefault();
+        var first = liveSlideType == SlideType.Blank ? _themes.Themes.FirstOrDefault() : _themes.ResolveFor(liveSlideType);
         if (first is not null) LoadDraft(first);
         else EnsureDraftRegions();
 
@@ -123,6 +127,9 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
         BringForwardCommand = ReactiveCommand.Create(BringForward);
         SendBackwardCommand = ReactiveCommand.Create(SendBackward);
         SendToBackCommand = ReactiveCommand.Create(SendToBack);
+        CenterHorizontallyCommand = ReactiveCommand.Create(() => CenterSelected(horizontally: true, vertically: false));
+        CenterVerticallyCommand = ReactiveCommand.Create(() => CenterSelected(horizontally: false, vertically: true));
+        CenterOnScreenCommand = ReactiveCommand.Create(() => CenterSelected(horizontally: true, vertically: true));
         ShowElementInspectorCommand = ReactiveCommand.Create(ShowElementInspector);
         ShowThemeInspectorTabCommand = ReactiveCommand.Create(ShowThemeInspectorTab);
         SelectRegionTabCommand = ReactiveCommand.Create<RegionInspectorTab>(SetRegionInspectorTab);
@@ -159,6 +166,7 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
     public bool CanAddTitleLayer => _draft.TitleRegion is null;
     public bool CanAddBodyLayer => _draft.BodyRegion is null;
     public bool CanAddFooterLayer => _draft.FooterRegion is null;
+    public bool CanAddTimerLayer => _draft.TimerRegion is null;
 
     // --- Editor properties (backed by the working draft) ---
 
@@ -171,7 +179,7 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
     {
         get => _selectedRegion switch
         {
-            RegionKind.Title => _draft.ResolveTitleFont(),
+            RegionKind.Title or RegionKind.Timer => _draft.ResolveTitleFont(),
             RegionKind.Footer => _draft.ResolveFooterFont(),
             _ => _draft.ResolveBodyFont(),
         };
@@ -179,7 +187,7 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
         {
             switch (_selectedRegion)
             {
-                case RegionKind.Title:
+                case RegionKind.Title or RegionKind.Timer:
                     _draft.TitleFontFamily = value;
                     this.RaisePropertyChanged(nameof(TitleFontFamily));
                     break;
@@ -476,6 +484,8 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
             LayoutObjects.Add(new LayoutObjectItem { Name = "Body", Region = RegionKind.Body });
         if (_draft.FooterRegion is not null)
             LayoutObjects.Add(new LayoutObjectItem { Name = "Footer", Region = RegionKind.Footer });
+        if (_draft.TimerRegion is not null)
+            LayoutObjects.Add(new LayoutObjectItem { Name = "Timer", Region = RegionKind.Timer });
         for (var i = 0; i < _draft.Shapes.Count; i++)
         {
             var idx = i;
@@ -493,6 +503,7 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
         this.RaisePropertyChanged(nameof(CanAddTitleLayer));
         this.RaisePropertyChanged(nameof(CanAddBodyLayer));
         this.RaisePropertyChanged(nameof(CanAddFooterLayer));
+        this.RaisePropertyChanged(nameof(CanAddTimerLayer));
     }
 
     /// <summary>The label shown for a shape: the operator's name if set, otherwise an auto label
@@ -527,13 +538,14 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
     // Per-region font size + text colour routed to the right theme property for the selected region.
     public double SelFontSize
     {
-        get => _selectedRegion switch { RegionKind.Title => _draft.TitleFontSize, RegionKind.Footer => _draft.FooterFontSize, _ => _draft.BodyFontSize };
+        get => _selectedRegion switch { RegionKind.Title => _draft.TitleFontSize, RegionKind.Footer => _draft.FooterFontSize, RegionKind.Timer => _draft.TimerFontSize, _ => _draft.BodyFontSize };
         set
         {
             switch (_selectedRegion)
             {
                 case RegionKind.Title: _draft.TitleFontSize = value; this.RaisePropertyChanged(nameof(TitleFontSize)); break;
                 case RegionKind.Footer: _draft.FooterFontSize = value; this.RaisePropertyChanged(nameof(FooterFontSize)); break;
+                case RegionKind.Timer: _draft.TimerFontSize = value; break;
                 default: _draft.BodyFontSize = value; this.RaisePropertyChanged(nameof(BodyFontSize)); break;
             }
             this.RaisePropertyChanged(nameof(SelFontSize));
@@ -543,13 +555,14 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
 
     public string SelTextColor
     {
-        get => _selectedRegion switch { RegionKind.Title => _draft.TitleColor, RegionKind.Footer => _draft.FooterColor, _ => _draft.TextColor };
+        get => _selectedRegion switch { RegionKind.Title => _draft.TitleColor, RegionKind.Footer => _draft.FooterColor, RegionKind.Timer => _draft.TimerColor, _ => _draft.TextColor };
         set
         {
             switch (_selectedRegion)
             {
                 case RegionKind.Title: _draft.TitleColor = value; this.RaisePropertyChanged(nameof(TitleColor)); break;
                 case RegionKind.Footer: _draft.FooterColor = value; this.RaisePropertyChanged(nameof(FooterColor)); break;
+                case RegionKind.Timer: _draft.TimerColor = value; break;
                 default: _draft.TextColor = value; this.RaisePropertyChanged(nameof(TextColor)); break;
             }
             this.RaisePropertyChanged(nameof(SelTextColor));
@@ -643,6 +656,7 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
         {
             case RegionKind.Title: _draft.TitleRegion = null; break;
             case RegionKind.Footer: _draft.FooterRegion = null; break;
+            case RegionKind.Timer: _draft.TimerRegion = null; break;
             default: _draft.BodyRegion = null; break;
         }
 
@@ -658,6 +672,7 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
         {
             case RegionKind.Title: _draft.TitleRegion = region; break;
             case RegionKind.Footer: _draft.FooterRegion = region; break;
+            case RegionKind.Timer: _draft.TimerRegion = region; break;
             default: _draft.BodyRegion = region; break;
         }
 
@@ -683,6 +698,13 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
 
     private ThemeRegion CreateRegionFromSlot(RegionKind kind)
     {
+        if (kind == RegionKind.Timer)
+            return new ThemeRegion
+            {
+                X = 1480, Y = 40, Width = 400, Height = 150,
+                HAlign = ThemeTextAlign.Right, AutoFit = true, MinFontSize = 24, MaxFontSize = 140,
+            };
+
         var (t, b, f) = _draft.ResolveRegions();
         var template = kind switch
         {
@@ -743,6 +765,7 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
     {
         RegionKind.Title => _draft.TitleRegion,
         RegionKind.Footer => _draft.FooterRegion,
+        RegionKind.Timer => _draft.TimerRegion,
         _ => _draft.BodyRegion,
     };
 
@@ -840,6 +863,13 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
     public bool FooterBoxVisible => _draft.FooterRegion is not null;
     public bool IsFooterSelected => _selectedRegion == RegionKind.Footer;
 
+    public double TimerBoxX => (_draft.TimerRegion?.X ?? 0) * EditorScale;
+    public double TimerBoxY => (_draft.TimerRegion?.Y ?? 0) * EditorScale;
+    public double TimerBoxW => (_draft.TimerRegion?.Width ?? 0) * EditorScale;
+    public double TimerBoxH => (_draft.TimerRegion?.Height ?? 0) * EditorScale;
+    public bool TimerBoxVisible => _draft.TimerRegion is not null;
+    public bool IsTimerSelected => _selectedRegion == RegionKind.Timer;
+
     // Selection overlay (the box that has the drag/resize handles).
     public double SelBoxX => GeoX * EditorScale;
     public double SelBoxY => GeoY * EditorScale;
@@ -849,39 +879,79 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
     /// <summary>Live "width × height" readout (design px) shown beside the selection box.</summary>
     public string SelSizeLabel => $"{Math.Round(GeoW)} × {Math.Round(GeoH)}";
 
-    /// <summary>Drag the selected target by an editor-space delta (from the move thumb).</summary>
-    public void MoveSelected(double dxEditor, double dyEditor)
+    /// <summary>Screen pixels within which a Shift-drag clicks onto the canvas's edges or centre lines.</summary>
+    private const double SnapScreenPixels = 8;
+
+    private double? _guideX;
+    private double? _guideY;
+    public bool ShowGuideV => _guideX is not null;
+    public bool ShowGuideH => _guideY is not null;
+    public double GuideVX => (_guideX ?? 0) * EditorScale;
+    public double GuideHY => (_guideY ?? 0) * EditorScale;
+
+    /// <summary>Drag the selected target by an editor-space delta (from the move thumb). With
+    /// <paramref name="snap"/> (Shift held) it clicks onto the canvas's edges and centre lines.</summary>
+    public void MoveSelected(double dxEditor, double dyEditor, bool snap = false)
     {
         if (!HasGeometryTarget) return;
+        var x = GeoX + dxEditor / EditorScale;
+        var y = GeoY + dyEditor / EditorScale;
+        double? guideX = null, guideY = null;
+        if (snap)
+        {
+            var snapped = ThemeSnap.Snap(x, y, GeoW, GeoH, Theme.CanvasWidth, Theme.CanvasHeight,
+                SnapScreenPixels / EditorScale);
+            (x, y, guideX, guideY) = (snapped.X, snapped.Y, snapped.GuideX, snapped.GuideY);
+        }
         // Shapes/images may bleed past the frame (so a full-frame imported lower-third can be nudged
         // into place); text regions stay fully inside. See ThemePlacement for the rules.
         var (nx, ny) = ThemePlacement.ClampPosition(
-            GeoX + dxEditor / EditorScale, GeoY + dyEditor / EditorScale,
-            GeoW, GeoH, Theme.CanvasWidth, Theme.CanvasHeight, allowBleed: ShapeMode);
+            x, y, GeoW, GeoH, Theme.CanvasWidth, Theme.CanvasHeight, allowBleed: ShapeMode);
         GeoX = nx;
         GeoY = ny;
+        SetGuides(guideX, guideY);
         AfterRegionEdit();
     }
 
-    /// <summary>Resize the selected target from a handle ("tl","t","tr","l","r","bl","b","br").</summary>
-    public void ResizeSelected(string handle, double dxEditor, double dyEditor)
+    public void EndMove() => SetGuides(null, null);
+
+    private void SetGuides(double? x, double? y)
+    {
+        _guideX = x;
+        _guideY = y;
+        this.RaisePropertyChanged(nameof(ShowGuideV));
+        this.RaisePropertyChanged(nameof(ShowGuideH));
+        this.RaisePropertyChanged(nameof(GuideVX));
+        this.RaisePropertyChanged(nameof(GuideHY));
+    }
+
+    private void CenterSelected(bool horizontally, bool vertically)
     {
         if (!HasGeometryTarget) return;
-        var dx = dxEditor / EditorScale;
-        var dy = dyEditor / EditorScale;
-        double x = GeoX, y = GeoY, w = GeoW, h = GeoH;
-        double ox = x, oy = y, ow = w, oh = h;
+        var (x, y) = ThemePlacement.Center(GeoX, GeoY, GeoW, GeoH, Theme.CanvasWidth, Theme.CanvasHeight,
+            horizontally, vertically);
+        (GeoX, GeoY) = ThemePlacement.ClampPosition(
+            x, y, GeoW, GeoH, Theme.CanvasWidth, Theme.CanvasHeight, allowBleed: ShapeMode);
+        AfterRegionEdit();
+    }
 
-        if (handle.Contains('l')) { x += dx; w -= dx; }
-        if (handle.Contains('r')) { w += dx; }
-        if (handle.Contains('t')) { y += dy; h -= dy; }
-        if (handle.Contains('b')) { h += dy; }
+    private double _resizeRatio = 1;
 
-        if (w < 20) { if (handle.Contains('l')) x = ox + ow - 20; w = 20; }
-        if (h < 20) { if (handle.Contains('t')) y = oy + oh - 20; h = 20; }
+    /// <summary>Remembers the box's proportions when a resize handle is grabbed, so a Shift-drag
+    /// keeps them exactly however far it goes.</summary>
+    public void BeginResize()
+    {
+        if (HasGeometryTarget && GeoH > 0) _resizeRatio = GeoW / GeoH;
+    }
 
-        x = Math.Max(0, x);
-        y = Math.Max(0, y);
+    /// <summary>Resize the selected target from a handle ("tl","t","tr","l","r","bl","b","br").
+    /// Shift keeps a corner drag in proportion; Option grows both sides equally from the centre.</summary>
+    public void ResizeSelected(string handle, double dxEditor, double dyEditor, bool keepRatio = false, bool fromCenter = false)
+    {
+        if (!HasGeometryTarget) return;
+        var r = ThemeResize.Apply(new ThemeRect(GeoX, GeoY, GeoW, GeoH), handle,
+            dxEditor / EditorScale, dyEditor / EditorScale, keepRatio, fromCenter, _resizeRatio);
+        double x = Math.Max(0, r.X), y = Math.Max(0, r.Y), w = r.Width, h = r.Height;
         if (x + w > Theme.CanvasWidth) w = Theme.CanvasWidth - x;
         if (y + h > Theme.CanvasHeight) h = Theme.CanvasHeight - y;
 
@@ -923,6 +993,7 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
         this.RaisePropertyChanged(nameof(IsTitleSelected));
         this.RaisePropertyChanged(nameof(IsBodySelected));
         this.RaisePropertyChanged(nameof(IsFooterSelected));
+        this.RaisePropertyChanged(nameof(IsTimerSelected));
         this.RaisePropertyChanged(nameof(SelBoxX));
         this.RaisePropertyChanged(nameof(SelBoxY));
         this.RaisePropertyChanged(nameof(SelBoxW));
@@ -937,6 +1008,7 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
             nameof(TitleBoxX), nameof(TitleBoxY), nameof(TitleBoxW), nameof(TitleBoxH), nameof(TitleBoxVisible),
             nameof(BodyBoxX), nameof(BodyBoxY), nameof(BodyBoxW), nameof(BodyBoxH), nameof(BodyBoxVisible),
             nameof(FooterBoxX), nameof(FooterBoxY), nameof(FooterBoxW), nameof(FooterBoxH), nameof(FooterBoxVisible),
+            nameof(TimerBoxX), nameof(TimerBoxY), nameof(TimerBoxW), nameof(TimerBoxH), nameof(TimerBoxVisible),
         })
             this.RaisePropertyChanged(p);
 
@@ -1009,6 +1081,7 @@ public sealed class ThemeStudioViewModel : ViewModelBase, IDisposable
         };
 
         Preview.SetSampleContent(title, body, footer);
+        Preview.SetSampleTimer("5:00");
         Preview.SetPreviewSlideType(MapPreviewMode(_previewMode));
         Preview.PreviewTheme(_draft);
     }
@@ -1210,7 +1283,7 @@ public enum ShapeInspectorTab { Layout, Fill, Image, Arrange }
 public enum ThemeInspectorTab { Background, Legibility }
 
 /// <summary>Which positionable text box the Layout editor is currently editing.</summary>
-public enum RegionKind { Title, Body, Footer }
+public enum RegionKind { Title, Body, Footer, Timer }
 
 /// <summary>Sample content type shown in the Theme Studio preview canvas.</summary>
 public enum PreviewContentMode { Scripture, Song, Note, Announcement }

@@ -71,4 +71,18 @@ public class OperatorShortcutsTests
             OperatorShortcuts.Resolve("Escape", cheatsheetVisible: true));
         Assert.Equal(OperatorShortcutAction.Blank, OperatorShortcuts.Resolve("Escape"));
     }
+
+    [Fact]
+    public void When_B_is_pressed_then_the_live_verse_is_bookmarked()
+    {
+        Assert.Equal(OperatorShortcutAction.BookmarkLive, OperatorShortcuts.Resolve("B"));
+        Assert.Equal(OperatorShortcutAction.BookmarkLive, OperatorShortcuts.Resolve("b"));
+    }
+
+    [Fact]
+    public void When_B_is_typed_in_a_search_box_then_nothing_is_bookmarked()
+    {
+        Assert.Equal(OperatorShortcutAction.None, OperatorShortcuts.Resolve("B", isTextInput: true));
+        Assert.Equal(OperatorShortcutAction.None, OperatorShortcuts.Resolve("B", meta: true));
+    }
 }

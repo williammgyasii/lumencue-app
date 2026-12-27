@@ -1,3 +1,4 @@
+using System.Reactive.Disposables;
 using System.Reactive.Linq;
 using System.Reactive.Subjects;
 using ChurchProjection.Core.Models.Slides;
@@ -40,6 +41,31 @@ public class ProjectionService : IProjectionService
     }
 
     public void GoBlank() => ProjectDeck(SlideDeck.Single(Slide.Blank()));
+
+    public void ClearText() => ProjectSlide(Slide.TextCleared(Current));
+
+    private readonly BehaviorSubject<DateTime?> _timerEndsUtc = new(null);
+    private readonly SerialDisposable _timerExpiry = new();
+
+    public IObservable<DateTime?> TimerEndsUtc => _timerEndsUtc.AsObservable();
+
+    public void StartTimer(TimeSpan duration)
+    {
+        var endsUtc = DateTime.UtcNow + duration;
+        _timerEndsUtc.OnNext(endsUtc);
+        _timerExpiry.Disposable = Observable.Timer(duration < TimeSpan.Zero ? TimeSpan.Zero : duration)
+            .Subscribe(_ =>
+            {
+                if (_timerEndsUtc.Value == endsUtc)
+                    _timerEndsUtc.OnNext(null);
+            });
+    }
+
+    public void StopTimer()
+    {
+        _timerExpiry.Disposable = null;
+        _timerEndsUtc.OnNext(null);
+    }
 
     private void Publish()
     {
