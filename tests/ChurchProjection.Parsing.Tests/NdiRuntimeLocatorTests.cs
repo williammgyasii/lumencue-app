@@ -49,6 +49,17 @@ public class NdiRuntimeLocatorTests : IDisposable
         Assert.Null(path);
     }
 
+    [Fact]
+    public void Mac_uses_the_first_library_that_is_installed()
+    {
+        var installed = Path.Combine(_root, "libndi.dylib");
+        File.WriteAllBytes(installed, []);
+        var missing = Path.Combine(_root, "missing", "libndi.dylib");
+
+        Assert.Equal(installed, NdiRuntimeLocator.FindMacLibrary(missing, installed));
+        Assert.Null(NdiRuntimeLocator.FindMacLibrary(missing));
+    }
+
     public void Dispose()
     {
         try { Directory.Delete(_root, recursive: true); }

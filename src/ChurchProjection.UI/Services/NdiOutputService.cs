@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Runtime.Loader;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
@@ -34,6 +35,7 @@ public sealed class NdiOutputService : INdiOutputService
     private static int _ndiRefCount;
     private static bool _ndiInitialized;
     private static bool _windowsRuntimePrepared;
+    private static bool _macRuntimePrepared;
 
     private Sender? _sender;
     private VideoFrame? _videoFrame;
@@ -436,6 +438,7 @@ public sealed class NdiOutputService : INdiOutputService
             }
 
             MapWindowsNdiLibrary();
+            MapMacNdiLibrary();
 
             if (!NDIlib.initialize())
             {
@@ -458,6 +461,28 @@ public sealed class NdiOutputService : INdiOutputService
             NDIlib.destroy();
             _ndiInitialized = false;
         }
+    }
+
+    /// <summary>
+    /// Installed Macs don't carry their own NDI library, so point the wrapper at the one NDI Tools installed.
+    /// The wrapper already owns the assembly's import resolver; this event is asked only when that finds nothing.
+    /// </summary>
+    private static void MapMacNdiLibrary()
+    {
+        if (_macRuntimePrepared || !OperatingSystem.IsMacOS())
+            return;
+
+        _macRuntimePrepared = true;
+        AssemblyLoadContext.Default.ResolvingUnmanagedDll += (_, name) =>
+        {
+            if (name != "NDILib") return IntPtr.Zero;
+
+            var path = NdiRuntimeLocator.FindMacLibrary(NdiRuntimeLocator.MacLibraryPaths);
+            if (path is null || !NativeLibrary.TryLoad(path, out var handle)) return IntPtr.Zero;
+
+            Log.Information("NDI Mac runtime loaded from {Path}", path);
+            return handle;
+        };
     }
 
     private static void MapWindowsNdiLibrary()

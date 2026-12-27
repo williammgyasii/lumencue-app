@@ -2,11 +2,21 @@ namespace ChurchProjection.Core.Services;
 
 /// <summary>
 /// Finds the NDI native library churches already installed (NDI Tools / Runtime).
-/// Windows P/Invoke is <c>NDILib</c>; the file on disk is <see cref="WindowsLibraryFile"/>.
+/// The P/Invoke name is <c>NDILib</c>, but the file on disk is <see cref="WindowsLibraryFile"/> on Windows
+/// and <c>libndi.dylib</c> on Mac, so neither is found by name alone.
 /// </summary>
 public static class NdiRuntimeLocator
 {
     public const string WindowsLibraryFile = "Processing.NDI.Lib.x64.dll";
+
+    /// <summary>Where NDI Tools (and OBS's NDI plugin) put the library on a Mac, then where the SDK does.</summary>
+    public static readonly string[] MacLibraryPaths =
+    [
+        "/usr/local/lib/libndi.dylib",
+        "/Library/NDI SDK for Apple/lib/macOS/libndi.dylib",
+    ];
+
+    public static string? FindMacLibrary(params string[] paths) => paths.FirstOrDefault(File.Exists);
 
     public static string? FindWindowsLibrary(
         string? runtimeDirV6,

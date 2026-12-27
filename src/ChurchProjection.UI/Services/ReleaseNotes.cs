@@ -16,7 +16,7 @@ public static class ReleaseNotes
             "Videos send their sound over NDI along with the picture, and play smoothly there — see the sound meter move in OBS.",
             "One video on several screens is now one video: same moment everywhere, and you hear it once. Pick another screen in “Send to” and the playing video moves there and starts again.",
             "Switch to Bible while a video plays and it keeps going. Send a verse or song and the video clears by itself.",
-            "Videos now play on installed Macs.",
+            "Mac: videos now play in the installed app, and NDI works once NDI Tools is installed (free from ndi.video).",
             "Word study: look at the original Hebrew or Greek word behind a verse and show it on screen.",
             "Themes: shadow and outline are set for each text layer, and you'll see a message when a theme is saved.",
             "Songs: right-click a slide while a song is open to duplicate or delete that section.",
